@@ -106,7 +106,7 @@ export default function BookingForm({
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
   // 1. Subscribe to Live Block Categories
-  useEffect(() => subscribeBlockCategories(setBlockCats), []);
+  useEffect(() => subscribeBlockCategories((cats) => setBlockCats(cats), resolvedEventId), [resolvedEventId]);
 
   // 1.b Subscribe to Live Ticket Types
   const [ticketTypes, setTicketTypes] = useState([]);
@@ -120,6 +120,9 @@ export default function BookingForm({
 
   const isOnline = (id) => isBlockOnline(blockCats, id);
   const getBlockName = (id) => blockDisplayName(blockCats, id);
+  const isActiveBlockCounter = Boolean(
+    activeBlock && blockCats.length > 0 && !isOnline(activeBlock)
+  );
 
   // 2. Resolve Event Details if not passed
   useEffect(() => {
@@ -388,6 +391,11 @@ export default function BookingForm({
         setShowLoginModal(true);
         return;
       }
+      if (!activeBlock || !isOnline(activeBlock)) {
+        setErrorMessage("Counter selling block — seats are view-only. Select a green Online block to book.");
+        setTimeout(() => setErrorMessage(""), 4500);
+        return;
+      }
       const list = seatsByBlock[activeBlock] || [];
       const fs = list.find(
         (s) =>
@@ -440,6 +448,11 @@ export default function BookingForm({
   // Normalise the selected keys to the seat ids stored in Supabase
   const resolveDisplaySeats = useCallback(() => {
     return selectedSeats.map((key) => {
+      if (!activeBlock || !isOnline(activeBlock)) {
+        setErrorMessage("Counter selling block — seats are view-only. Select a green Online block to book.");
+        setTimeout(() => setErrorMessage(""), 4500);
+        return;
+      }
       const list = seatsByBlock[activeBlock] || [];
       const fs = list.find(
         (s) =>
@@ -551,13 +564,14 @@ export default function BookingForm({
   }, [resolveDisplaySeats, resolvedEventId, activeBlock, seatPrice, resolvedEventName]);
 
   const handleSelectBlock = (b) => {
-    if (!isOnline(b)) return;
     if (b === activeBlock) return;
     // Release previous block holds if changing block
-    selectedSeats.forEach((k) =>
-      releaseSeatHold(resolvedEventId, activeBlock, k)
-    );
-    setSelectedSeats([]);
+    if (selectedSeats.length > 0) {
+      selectedSeats.forEach((k) =>
+        releaseSeatHold(resolvedEventId, activeBlock, k)
+      );
+      setSelectedSeats([]);
+    }
     setActiveBlock(b);
   };
 
@@ -1134,6 +1148,7 @@ export default function BookingForm({
                   seatsByBlock={seatsByBlock}
                   activeBlock={activeBlock}
                   onSelectBlock={handleSelectBlock}
+                  allowCounterView={true}
                   seatPrice={seatPrice}
                   compact={true}
                   title="Stage & Block Map"
@@ -1150,6 +1165,8 @@ export default function BookingForm({
                     activeBlock={activeBlock}
                     selected={selectedSeats}
                     onToggleSeat={toggleSeat}
+                    disabled={isActiveBlockCounter}
+                    isCounterOnly={isActiveBlockCounter}
                     seatsByBlock={seatsByBlock}
                     loading={loadingSeats}
                     seatPrice={seatPrice}

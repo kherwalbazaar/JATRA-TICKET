@@ -66,21 +66,30 @@ function SelectSeatsContent() {
 
   const isOnlineBlock = (id) => isBlockOnline(blockCats, id);
   const blockLabel = (id) => blockDisplayName(blockCats, id);
+  const isActiveBlockCounter = Boolean(
+    activeBlock && blockCats.length > 0 && !isOnlineBlock(activeBlock)
+  );
 
-  // If activeBlock gets turned into counter-only in Supabase, auto-deselect it
+  // If activeBlock gets turned into counter-only in Supabase, clear online holds while keeping rows visible read-only
   useEffect(() => {
     if (activeBlock && blockCats.length > 0 && !isOnlineBlock(activeBlock)) {
-      selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
-      setSelected([]);
-      setSelectedLabels({});
-      setActiveBlock(null);
-      setCounterNotice("This block is available for counter booking only. Please select another block.");
-      setTimeout(() => setCounterNotice(""), 5000);
+      if (selected.length > 0) {
+        selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
+        setSelected([]);
+        setSelectedLabels({});
+        setCounterNotice("This block is available for counter booking only. Seat rows are view-only.");
+        setTimeout(() => setCounterNotice(""), 5000);
+      }
     }
   }, [activeBlock, blockCats, eventId]);
 
   const getSeatRealPrice = useCallback(
     (key) => {
+      if (!activeBlock || !isOnlineBlock(activeBlock)) {
+        setCounterNotice("Counter selling block — seats are view-only. Select a green Online block to book.");
+        setTimeout(() => setCounterNotice(""), 4500);
+        return;
+      }
       const list = seatsByBlock[activeBlock] || [];
       const fs = list.find(
         (s) =>
@@ -150,6 +159,11 @@ function SelectSeatsContent() {
         setShowLoginModal(true);
         return;
       }
+      if (!activeBlock || !isOnlineBlock(activeBlock)) {
+        setCounterNotice("Counter selling block — seats are view-only. Select a green Online block to book.");
+        setTimeout(() => setCounterNotice(""), 4500);
+        return;
+      }
       const list = seatsByBlock[activeBlock] || [];
       const fs = list.find(
         (s) =>
@@ -213,15 +227,14 @@ function SelectSeatsContent() {
   );
 
   const handleBlockSelect = (blockId) => {
-    if (!isOnlineBlock(blockId)) {
-      setCounterNotice("This block is available for counter booking only. Please select another block.");
-      setTimeout(() => setCounterNotice(""), 4500);
-      return;
-    }
-    if (activeBlock !== blockId) {
+    if (activeBlock !== blockId && selected.length > 0) {
       selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
       setSelected([]);
       setSelectedLabels({});
+    }
+    if (!isOnlineBlock(blockId)) {
+      setCounterNotice("Counter selling block — seat rows are view-only. Select a green Online block to book.");
+      setTimeout(() => setCounterNotice(""), 4500);
     }
     setActiveBlock(blockId);
     setTimeout(() => {
@@ -316,10 +329,7 @@ function SelectSeatsContent() {
             seatsByBlock={seatsByBlock}
             activeBlock={activeBlock}
             onSelectBlock={handleBlockSelect}
-            onCounterBlockClick={() => {
-              setCounterNotice("This block is available for counter booking only. Please select another block.");
-              setTimeout(() => setCounterNotice(""), 4500);
-            }}
+            allowCounterView={true}
             seatPrice={seatPrice}
             eventId={eventId}
             title="Stage & Block Map"
@@ -334,7 +344,8 @@ function SelectSeatsContent() {
                 activeBlock={activeBlock}
                 selected={selected}
                 onToggleSeat={toggleSeat}
-                disabled={false}
+                disabled={isActiveBlockCounter}
+                isCounterOnly={isActiveBlockCounter}
                 seatsByBlock={seatsByBlock}
                 loading={loading}
                 seatPrice={seatPrice}
@@ -344,13 +355,13 @@ function SelectSeatsContent() {
 
           {!activeBlock && !loading && (
             <p className="text-center text-xs text-slate-400 font-medium py-4">
-              Tap any green block on the map to view real seats from database
+              Tap any block on the map to view seats (green blocks can be booked online)
             </p>
           )}
         </div>
 
         {/* Bottom Bar: selected seats + total + Proceed */}
-        {activeBlock && selected.length > 0 && (
+        {activeBlock && !isActiveBlockCounter && selected.length > 0 && (
           <div className="fixed bottom-0 left-0 right-0 mx-auto max-w-2xl p-4 bg-white border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] space-y-2.5 z-40">
             {/* Selected seat chips — show seat labels like A1, B2 */}
             <div className="flex flex-wrap gap-1.5">

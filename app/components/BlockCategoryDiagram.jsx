@@ -257,6 +257,7 @@ export default function BlockCategoryDiagram({
   activeBlock = null,
   onSelectBlock,
   onCounterBlockClick,
+  allowCounterView = false,
   seatPrice = 0,
   compact = false,
   title = "Block Category Map",
@@ -266,7 +267,7 @@ export default function BlockCategoryDiagram({
   const [blockCats, setBlockCats] = useState([]);
   const [ticketTypes, setTicketTypes] = useState([]);
 
-  useEffect(() => subscribeBlockCategories(setBlockCats), []);
+  useEffect(() => subscribeBlockCategories((cats) => setBlockCats(cats), eventId), [eventId]);
   useEffect(() => {
     return subscribeTicketTypes(setTicketTypes, eventId);
   }, [eventId]);
@@ -297,7 +298,7 @@ export default function BlockCategoryDiagram({
       if (onCounterBlockClick) {
         onCounterBlockClick(id);
       }
-      return;
+      if (!allowCounterView) return;
     }
     if (onSelectBlock) onSelectBlock(id);
   };
@@ -308,7 +309,7 @@ export default function BlockCategoryDiagram({
     }`;
 
   const blockStyle = (id) => ({
-    cursor: isOnlineBlock(id) ? "pointer" : "not-allowed",
+    cursor: isOnlineBlock(id) || allowCounterView ? "pointer" : "not-allowed",
     transition: "all 0.2s ease-in-out",
     opacity: activeBlock && activeBlock !== id ? 0.4 : 1,
   });

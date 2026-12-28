@@ -105,16 +105,20 @@ function SeatSelectionContent() {
 
   const isOnlineBlock = (id) => isBlockOnline(blockCats, id);
   const blockLabel = (id) => diagramBlockLabel(blockCats, id);
+  const isActiveBlockCounter = Boolean(
+    activeBlock && blockCats.length > 0 && !isOnlineBlock(activeBlock)
+  );
 
-  // If currently active block is switched to counter-only via Supabase Realtime, deselect it
+  // If currently active block is switched to counter-only via Supabase Realtime,
+  // clear any selected online holds and keep the block visible in read-only mode.
   useEffect(() => {
     if (activeBlock && blockCats.length > 0 && !isOnlineBlock(activeBlock)) {
-      selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
-      setSelected([]);
-      setActiveBlock(null);
-      setShowSeatPanel(false);
-      setCounterNotice("This block is available for counter booking only. Please select another block.");
-      setTimeout(() => setCounterNotice(""), 5000);
+      if (selected.length > 0) {
+        selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
+        setSelected([]);
+        setCounterNotice("This block is available for counter booking only. Seat rows are view-only.");
+        setTimeout(() => setCounterNotice(""), 5000);
+      }
     }
   }, [activeBlock, blockCats, eventId]);
   const renderBlockLabels = (id) => (
@@ -204,7 +208,7 @@ function SeatSelectionContent() {
     return () => unsubscribe();
   }, [eventId]);
 
-  // Auto-select first online block with seats if none is selected
+  // Auto-select first online block with seats (or first block with seats for view-only) if none is selected
   useEffect(() => {
     if (!activeBlock && blockCats.length > 0 && Object.keys(seatsByBlock).length > 0) {
       const blocksWithSeats = Object.keys(seatsByBlock).filter(
@@ -212,7 +216,8 @@ function SeatSelectionContent() {
       );
       const preferred =
         (blocksWithSeats.includes("B1") && isOnlineBlock("B1") ? "B1" : null) ||
-        blocksWithSeats.find((b) => isOnlineBlock(b));
+        blocksWithSeats.find((b) => isOnlineBlock(b)) ||
+        blocksWithSeats[0];
       if (preferred) {
         setActiveBlock(preferred);
         setShowSeatPanel(true);
@@ -435,14 +440,13 @@ function SeatSelectionContent() {
   }, [activeBlock, selected, eventId, seatsByBlock, blockCats]);
 
   const handleBlockSelect = (blockId) => {
-    if (!isOnlineBlock(blockId)) {
-      setCounterNotice(`This block is available for counter booking only. Please select another block.`);
-      setTimeout(() => setCounterNotice(""), 4500);
-      return;
-    }
-    if (activeBlock !== blockId) {
+    if (activeBlock !== blockId && selected.length > 0) {
       selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
       setSelected([]);
+    }
+    if (!isOnlineBlock(blockId)) {
+      setCounterNotice("Counter selling block — seat rows are view-only. Select a green Online block to book.");
+      setTimeout(() => setCounterNotice(""), 4500);
     }
     setActiveBlock(blockId);
     setBlockTapped(true);
@@ -535,10 +539,11 @@ function SeatSelectionContent() {
     );
     if (extra.length) all.frontCenter = [...all.frontCenter, ...extra];
 
-    // Online app: hide blocks that are counter-only in the admin panel.
-    all.rightSide = all.rightSide.filter(isOnlineBlock);
-    all.frontCenter = all.frontCenter.filter(isOnlineBlock);
-    all.leftSide = all.leftSide.filter(isOnlineBlock);
+    // Show all blocks that have committee-created seats (both Online & Counter) or are enabled online.
+    const hasSeatsOrOnline = (b) => (seatsByBlock[b] || []).length > 0 || isOnlineBlock(b);
+    all.rightSide = all.rightSide.filter(hasSeatsOrOnline);
+    all.frontCenter = all.frontCenter.filter(hasSeatsOrOnline);
+    all.leftSide = all.leftSide.filter(hasSeatsOrOnline);
 
     if (!activeBlock) return all;
 
@@ -1089,96 +1094,89 @@ function SeatSelectionContent() {
                     <span className="text-xs font-black uppercase tracking-wider">Select Block</span>
                   </div>
                   {activeBlock && (
-                    <span className="bg-sky-500 text-slate-950 font-black text-xs px-2.5 py-0.5 rounded-md uppercase">
-                      Block {activeBlock}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`font-black text-[10px] px-2 py-0.5 rounded-md uppercase ${
+                          isActiveBlockCounter
+                            ? "bg-amber-400 text-slate-950"
+                            : "bg-emerald-400 text-slate-950"
+                        }`}
+                      >
+                        {isActiveBlockCounter ? "Counter • View Only" : "Online"}
+                      </span>
+                      <span className="bg-sky-500 text-slate-950 font-black text-xs px-2.5 py-0.5 rounded-md uppercase">
+                        Block {activeBlock}
+                      </span>
+                    </div>
                   )}
                 </div>
                 <div className="px-4 py-3 flex flex-col items-center">
                 <div className="text-center mb-3">
                   <p className="text-xs text-slate-600 font-medium">
                     {activeBlock
-                      ? `You selected Block ${activeBlock}. Available blocks in this section are shown below.`
+                      ? isActiveBlockCounter
+                        ? `Block ${activeBlock} is counter selling only (view-only). Choose a green Online block to book.`
+                        : `You selected Block ${activeBlock}. Available blocks in this section are shown below.`
                       : 'Select a block from the map above or choose directly:'}
                   </p>
                 </div>
                 <div className="relative w-full flex items-center justify-center leading-none flex-wrap gap-2">
                   {(() => {
                     const availableBlocks = getAvailableBlocks();
+                    const renderBlockPill = (letter, activeBg) => {
+                      const online = isOnlineBlock(letter);
+                      return (
+                        <button
+                          key={letter}
+                          onClick={() => {
+                            if (activeBlock !== letter && selected.length > 0) {
+                              selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
+                            }
+                            setActiveBlock(letter);
+                            setBlockTapped(true);
+                            setSelected([]);
+                            setClickedFromMap(false);
+                          }}
+                          aria-label={`Select block ${letter}`}
+                          title={online ? `Block ${letter} (Online Booking)` : `Block ${letter} (Counter Only • View Only)`}
+                          className={`relative w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-lg sm:text-xl font-black font-brand uppercase drop-shadow transition-all active:scale-95 ${
+                            activeBlock === letter
+                              ? `${online ? activeBg : "bg-amber-400 border-amber-200"} text-slate-900 scale-110 shadow-lg border-2`
+                              : online
+                              ? "bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100"
+                              : "bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100"
+                          }`}
+                        >
+                          {letter}
+                        </button>
+                      );
+                    };
                     return (
                       <>
                         {/* Right Side Blocks */}
                         {availableBlocks.rightSide.length > 0 && (
-                          <div className="flex items-center gap-0.5">
-                            {availableBlocks.rightSide.map((letter) => (
-                              <button
-                                key={letter}
-                                onClick={() => {
-                                  setActiveBlock(letter);
-                                  setBlockTapped(true);
-                                  setSelected([]);
-                                  setClickedFromMap(false);
-                                }}
-                                aria-label={`Select block ${letter}`}
-                                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-lg sm:text-xl font-black font-brand uppercase drop-shadow transition-all active:scale-95 ${
-                                  activeBlock === letter
-                                    ? "bg-rose-400 text-slate-900 scale-110 shadow-lg border-2 border-rose-200"
-                                    : "bg-slate-100 text-slate-500 border border-slate-200 hover:bg-slate-200"
-                                }`}
-                              >
-                                {letter}
-                              </button>
-                            ))}
+                          <div className="flex items-center gap-1">
+                            {availableBlocks.rightSide.map((letter) =>
+                              renderBlockPill(letter, "bg-rose-400 border-rose-200")
+                            )}
                           </div>
                         )}
-                        
+
                         {/* Front Center Blocks */}
                         {availableBlocks.frontCenter.length > 0 && (
-                          <div className="flex items-center gap-0.5">
-                            {availableBlocks.frontCenter.map((letter) => (
-                              <button
-                                key={letter}
-                                onClick={() => {
-                                  setActiveBlock(letter);
-                                  setBlockTapped(true);
-                                  setSelected([]);
-                                  setClickedFromMap(false);
-                                }}
-                                aria-label={`Select block ${letter}`}
-                                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-lg sm:text-xl font-black font-brand uppercase drop-shadow transition-all active:scale-95 ${
-                                  activeBlock === letter
-                                    ? "bg-amber-400 text-slate-900 scale-110 shadow-lg border-2 border-amber-200"
-                                    : "bg-slate-100 text-slate-500 border border-slate-200 hover:bg-slate-200"
-                                }`}
-                              >
-                                {letter}
-                              </button>
-                            ))}
+                          <div className="flex items-center gap-1">
+                            {availableBlocks.frontCenter.map((letter) =>
+                              renderBlockPill(letter, "bg-amber-400 border-amber-200")
+                            )}
                           </div>
                         )}
-                        
+
                         {/* Left Side Blocks */}
                         {availableBlocks.leftSide.length > 0 && (
-                          <div className="flex items-center gap-0.5">
-                            {availableBlocks.leftSide.map((letter) => (
-                              <button
-                                key={letter}
-                                onClick={() => {
-                                  setActiveBlock(letter);
-                                  setBlockTapped(true);
-                                  setSelected([]);
-                                  setClickedFromMap(false);
-                                }}
-                                aria-label={`Select block ${letter}`}
-                                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-lg sm:text-xl font-black font-brand uppercase drop-shadow transition-all active:scale-95 ${
-                                  activeBlock === letter
-                                    ? "bg-emerald-400 text-slate-900 scale-110 shadow-lg border-2 border-emerald-200"
-                                    : "bg-slate-100 text-slate-500 border border-slate-200 hover:bg-slate-200"
-                                }`}
-                              >
-                                {letter}
-                              </button>
-                            ))}
+                          <div className="flex items-center gap-1">
+                            {availableBlocks.leftSide.map((letter) =>
+                              renderBlockPill(letter, "bg-emerald-400 border-emerald-200")
+                            )}
                           </div>
                         )}
                       </>
@@ -1212,7 +1210,8 @@ function SeatSelectionContent() {
               activeBlock={activeBlock}
               selected={selected}
               onToggleSeat={toggleSeat}
-              disabled={false}
+              disabled={isActiveBlockCounter}
+              isCounterOnly={isActiveBlockCounter}
               seatsByBlock={seatsByBlock}
               loading={loading}
               seatPrice={seatPrice}
@@ -1220,14 +1219,22 @@ function SeatSelectionContent() {
           </div>
 
           <p className="text-center text-[11px] text-slate-400 font-medium">
-            Tap a seat to select. Block: <span className="font-black text-amber-600">{activeBlock || "-"}</span> • Selected: <span className="font-black text-amber-600">{selected.length}</span>
+            {isActiveBlockCounter ? (
+              <>
+                Block <span className="font-black text-amber-600">{activeBlock}</span> is counter selling only (view-only). Select a green Online block to book.
+              </>
+            ) : (
+              <>
+                Tap a seat to select. Block: <span className="font-black text-amber-600">{activeBlock || "-"}</span> • Selected: <span className="font-black text-amber-600">{selected.length}</span>
+              </>
+            )}
           </p>
           </>
           )}
         </div>
 
-        {/* Bottom Summary + CTA - only after a seat is selected */}
-        {!showEventList && activeBlock && selected.length > 0 && (
+        {/* Bottom Summary + CTA - only after an online seat is selected */}
+        {!showEventList && activeBlock && !isActiveBlockCounter && selected.length > 0 && (
         <div className="fixed bottom-0 left-0 right-0 mx-auto max-w-2xl p-4 bg-white border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] space-y-2.5">
           {/* Calculation Bar */}
           <div className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">

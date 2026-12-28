@@ -20,6 +20,7 @@ export default function UserSeatGrid({
   selected = [],
   onToggleSeat,
   disabled = false,
+  isCounterOnly = false,
   seatsByBlock: externalSeatsByBlock,
   loading: externalLoading,
   onSeatsUpdate,
@@ -282,8 +283,10 @@ export default function UserSeatGrid({
   }, [rows, ticketTypes, pricePerSeat]);
 
 
+  const isReadOnly = Boolean(disabled || isCounterOnly);
+
   const handleSeatClick = (seat) => {
-    if (disabled) return;
+    if (isReadOnly) return;
     const key = seat.id || `${seat.rowId || seat.row}-${seat.seatNumber}`;
     const isSelected = selected.includes(key);
     if (seat.status === "booked" || seat.status === "sold" || seat.status === "locked") return;
@@ -357,6 +360,14 @@ export default function UserSeatGrid({
           </div>
         ) : rows && rows.length > 0 ? (
           <div className="space-y-2.5">
+            {isCounterOnly && (
+              <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 flex items-center gap-2 text-[11px] font-bold text-amber-900 shadow-2xs">
+                <i className="fa-solid fa-store text-amber-600 text-xs shrink-0" />
+                <span>
+                  Counter Selling Block (View Only) — Seat rows are shown for reference. Only Online (green) blocks can be selected for booking.
+                </span>
+              </div>
+            )}
             {/* View Mode: Grid (Grouped by Price Category) vs Row View */}
             {viewMode === "grid" ? (
               <div className="space-y-4 py-1">
@@ -382,10 +393,17 @@ export default function UserSeatGrid({
                         </span>
 
                         {/* Availability Status */}
-                        <span className="text-[11px] sm:text-xs font-bold text-emerald-400 bg-emerald-950/70 border border-emerald-800/70 px-2 py-0.5 rounded-md flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
-                          <span>{group.availableSeats} Available</span>
-                        </span>
+                        {isCounterOnly ? (
+                          <span className="text-[11px] sm:text-xs font-bold text-amber-300 bg-amber-950/70 border border-amber-700/70 px-2 py-0.5 rounded-md flex items-center gap-1">
+                            <i className="fa-solid fa-store text-[10px]" />
+                            <span>Counter Only • {group.availableSeats} Available</span>
+                          </span>
+                        ) : (
+                          <span className="text-[11px] sm:text-xs font-bold text-emerald-400 bg-emerald-950/70 border border-emerald-800/70 px-2 py-0.5 rounded-md flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
+                            <span>{group.availableSeats} Available</span>
+                          </span>
+                        )}
 
                         <span className="text-[11px] sm:text-xs font-semibold text-slate-300 bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">
                           Total {group.totalSeats} Seats
@@ -436,7 +454,8 @@ export default function UserSeatGrid({
                                 <button
                                   key={key}
                                   type="button"
-                                  disabled={disabled || isBooked || isReserved}
+                                  disabled={isReadOnly || isBooked || isReserved}
+                                  tabIndex={isReadOnly ? -1 : 0}
                                   onClick={() => handleSeatClick(seat)}
                                   title={`${seatLabel} • ₹${seat.price || group.price} • ${
                                     isBooked
@@ -445,6 +464,8 @@ export default function UserSeatGrid({
                                       ? "Selected"
                                       : isReserved
                                       ? "Reserved"
+                                      : isCounterOnly
+                                      ? "Counter Selling Only (View Only)"
                                       : "Available"
                                   }`}
                                   className={`w-full flex items-center justify-center p-0 transition-all select-none bg-transparent border-0 shadow-none ${
@@ -452,6 +473,8 @@ export default function UserSeatGrid({
                                       ? "opacity-45 cursor-not-allowed"
                                       : isReserved
                                       ? "opacity-90 cursor-not-allowed"
+                                      : isReadOnly
+                                      ? "opacity-80 cursor-not-allowed pointer-events-none"
                                       : isSelected
                                       ? "scale-115 drop-shadow-md cursor-pointer"
                                       : "hover:scale-110 active:scale-95 cursor-pointer"
@@ -464,7 +487,7 @@ export default function UserSeatGrid({
                                     isSelected={isSelected}
                                     label={seat.seatNumber}
                                     sizeClass="w-[20px] h-[24px] sm:w-[22px] sm:h-[26px]"
-                                    disabled={disabled}
+                                    disabled={isReadOnly}
                                   />
                                 </button>
                               );
@@ -501,10 +524,17 @@ export default function UserSeatGrid({
                         </span>
 
                         {/* Availability Status */}
-                        <span className="text-[11px] sm:text-xs font-bold text-emerald-400 bg-emerald-950/70 border border-emerald-800/70 px-2 py-0.5 rounded-md flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
-                          <span>{group.availableSeats} Available</span>
-                        </span>
+                        {isCounterOnly ? (
+                          <span className="text-[11px] sm:text-xs font-bold text-amber-300 bg-amber-950/70 border border-amber-700/70 px-2 py-0.5 rounded-md flex items-center gap-1">
+                            <i className="fa-solid fa-store text-[10px]" />
+                            <span>Counter Only • {group.availableSeats} Available</span>
+                          </span>
+                        ) : (
+                          <span className="text-[11px] sm:text-xs font-bold text-emerald-400 bg-emerald-950/70 border border-emerald-800/70 px-2 py-0.5 rounded-md flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
+                            <span>{group.availableSeats} Available</span>
+                          </span>
+                        )}
 
                         <span className="text-[11px] sm:text-xs font-semibold text-slate-300 bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">
                           Total {group.totalSeats} Seats
@@ -553,7 +583,8 @@ export default function UserSeatGrid({
                                 <button
                                   key={key}
                                   type="button"
-                                  disabled={disabled || isBooked || isReserved}
+                                  disabled={isReadOnly || isBooked || isReserved}
+                                  tabIndex={isReadOnly ? -1 : 0}
                                   onClick={() => handleSeatClick(seat)}
                                   title={`${seatLabel} • ₹${seat.price || group.price} • ${
                                     isBooked
@@ -562,6 +593,8 @@ export default function UserSeatGrid({
                                       ? "Selected"
                                       : isReserved
                                       ? "Reserved"
+                                      : isCounterOnly
+                                      ? "Counter Selling Only (View Only)"
                                       : "Available"
                                   }`}
                                   className={`flex items-center justify-center p-0 transition-all shrink-0 select-none bg-transparent border-0 shadow-none ${
@@ -569,6 +602,8 @@ export default function UserSeatGrid({
                                       ? "opacity-45 cursor-not-allowed"
                                       : isReserved
                                       ? "opacity-90 cursor-not-allowed"
+                                      : isReadOnly
+                                      ? "opacity-80 cursor-not-allowed pointer-events-none"
                                       : isSelected
                                       ? "scale-115 drop-shadow-md cursor-pointer"
                                       : "hover:scale-110 active:scale-95 cursor-pointer"
@@ -581,7 +616,7 @@ export default function UserSeatGrid({
                                     isSelected={isSelected}
                                     label={seat.seatNumber}
                                     sizeClass="w-[20px] h-[24px] sm:w-[22px] sm:h-[26px]"
-                                    disabled={disabled}
+                                    disabled={isReadOnly}
                                   />
                                 </button>
                               );
