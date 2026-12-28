@@ -285,6 +285,42 @@ export default function UserSeatGrid({
 
   const isReadOnly = Boolean(disabled || isCounterOnly);
 
+  const renderCategoryHeader = (group) => (
+    <div className="w-full bg-[#12193b] text-white rounded-xl p-3 sm:p-3.5 border border-slate-800 shadow-sm space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="bg-sky-500 text-slate-950 font-black text-xs sm:text-sm px-2.5 py-0.5 rounded-lg uppercase tracking-wider shadow-xs inline-flex items-center gap-1.5">
+          <i className="fa-solid fa-layer-group text-[11px]" />
+          <span>Block {activeBlock}</span>
+        </span>
+        <span className="bg-white/10 text-white font-extrabold text-xs sm:text-sm px-2.5 py-0.5 rounded-lg border border-white/15 tracking-wide inline-flex items-center gap-1.5">
+          <i className="fa-solid fa-crown text-amber-400 text-[10px]" />
+          <span>{group.tierName ? `${group.tierName} Category` : "Standard Category"}</span>
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
+        <span
+          className={`text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 ${
+            isCounterOnly ? "text-amber-300" : "text-emerald-400"
+          }`}
+        >
+          {isCounterOnly ? (
+            <i className="fa-solid fa-store text-[11px]" />
+          ) : (
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
+          )}
+          <span>Total {group.availableSeats}/{group.totalSeats} Seats</span>
+        </span>
+        <div className="flex items-baseline gap-0.5 shrink-0">
+          <span className="text-lg sm:text-xl font-black text-amber-400 font-brand tracking-tight drop-shadow-sm">
+            ₹{group.price}
+          </span>
+          <span className="text-xs font-bold text-slate-300">/seat</span>
+        </div>
+      </div>
+    </div>
+  );
+
   const handleSeatClick = (seat) => {
     if (isReadOnly) return;
     const key = seat.id || `${seat.rowId || seat.row}-${seat.seatNumber}`;
@@ -298,9 +334,9 @@ export default function UserSeatGrid({
   };
 
   return (
-    <div className="w-full space-y-2.5">
+    <div className="w-full space-y-2">
       {/* Legend: Available = Green | Selected = Deep Pink | Reserved = Orange | Booked = Red */}
-      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3.5 text-[10px] font-bold text-slate-600 py-1 px-2 bg-slate-50/80 rounded-xl border border-slate-200/70">
+      <div className="sticky top-[60px] z-30 flex flex-wrap items-center justify-center gap-2 sm:gap-3.5 text-[10px] font-bold text-slate-600 py-1.5 px-2.5 bg-white/95 backdrop-blur-sm rounded-xl border border-slate-200/90 shadow-xs">
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-[3px] bg-[#22C55E] border border-emerald-700 inline-block" /> Available
         </span>
@@ -360,14 +396,6 @@ export default function UserSeatGrid({
           </div>
         ) : rows && rows.length > 0 ? (
           <div className="space-y-2.5">
-            {isCounterOnly && (
-              <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 flex items-center gap-2 text-[11px] font-bold text-amber-900 shadow-2xs">
-                <i className="fa-solid fa-store text-amber-600 text-xs shrink-0" />
-                <span>
-                  Counter Selling Block (View Only) — Seat rows are shown for reference. Only Online (green) blocks can be selected for booking.
-                </span>
-              </div>
-            )}
             {/* View Mode: Grid (Grouped by Price Category) vs Row View */}
             {viewMode === "grid" ? (
               <div className="space-y-4 py-1">
@@ -376,55 +404,7 @@ export default function UserSeatGrid({
                     key={group.price}
                     className="border border-slate-200/90 rounded-2xl p-2 sm:p-3 space-y-3 bg-white shadow-sm"
                   >
-                    {/* Price Category Top Header with Default Color Background */}
-                    <div className="w-full bg-[#12193b] text-white rounded-xl p-3 sm:p-3.5 border border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
-                      {/* Left: Block Name & Category Name + Badges */}
-                      <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
-                        {/* Block Name inside Block Category */}
-                        <span className="bg-sky-500 text-slate-950 font-black text-xs sm:text-sm px-2.5 py-1 rounded-lg uppercase tracking-wider shadow-xs flex items-center gap-1.5">
-                          <i className="fa-solid fa-layer-group text-[11px]" />
-                          <span>Block {activeBlock}</span>
-                        </span>
-
-                        {/* Category Name */}
-                        <span className="bg-white/10 text-white font-extrabold text-xs sm:text-sm px-2.5 py-1 rounded-lg border border-white/15 tracking-wide flex items-center gap-1.5">
-                          <i className="fa-solid fa-crown text-amber-400 text-[10px]" />
-                          <span>{group.tierName ? `${group.tierName} Category` : "Standard Category"}</span>
-                        </span>
-
-                        {/* Availability Status */}
-                        {isCounterOnly ? (
-                          <span className="text-[11px] sm:text-xs font-bold text-amber-300 bg-amber-950/70 border border-amber-700/70 px-2 py-0.5 rounded-md flex items-center gap-1">
-                            <i className="fa-solid fa-store text-[10px]" />
-                            <span>Counter Only • {group.availableSeats} Available</span>
-                          </span>
-                        ) : (
-                          <span className="text-[11px] sm:text-xs font-bold text-emerald-400 bg-emerald-950/70 border border-emerald-800/70 px-2 py-0.5 rounded-md flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
-                            <span>{group.availableSeats} Available</span>
-                          </span>
-                        )}
-
-                        <span className="text-[11px] sm:text-xs font-semibold text-slate-300 bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">
-                          Total {group.totalSeats} Seats
-                        </span>
-                      </div>
-
-                      {/* Right: Price BOLD and BIG as per section and screen */}
-                      <div className="flex items-baseline justify-between sm:justify-end gap-2 pt-1.5 sm:pt-0 border-t border-white/10 sm:border-t-0 shrink-0">
-                        <span className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider sm:hidden">
-                          Seat Price:
-                        </span>
-                        <div className="flex items-baseline gap-1">
-                          <span className="text-xl sm:text-2xl md:text-3xl font-black text-amber-400 font-brand tracking-tight drop-shadow-sm">
-                            ₹{group.price}
-                          </span>
-                          <span className="text-xs sm:text-sm font-bold text-slate-300">
-                            / seat
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                    {renderCategoryHeader(group)}
 
                     {/* All seat rows inside this category: left side shows row number like A, B, C */}
                     <div className="space-y-2.5 pt-0.5">
@@ -472,9 +452,9 @@ export default function UserSeatGrid({
                                     isBooked
                                       ? "opacity-45 cursor-not-allowed"
                                       : isReserved
-                                      ? "opacity-90 cursor-not-allowed"
+                                      ? "opacity-75 cursor-not-allowed"
                                       : isReadOnly
-                                      ? "opacity-80 cursor-not-allowed pointer-events-none"
+                                      ? "opacity-75 cursor-not-allowed pointer-events-none"
                                       : isSelected
                                       ? "scale-115 drop-shadow-md cursor-pointer"
                                       : "hover:scale-110 active:scale-95 cursor-pointer"
@@ -487,7 +467,8 @@ export default function UserSeatGrid({
                                     isSelected={isSelected}
                                     label={seat.seatNumber}
                                     sizeClass="w-[20px] h-[24px] sm:w-[22px] sm:h-[26px]"
-                                    disabled={isReadOnly}
+                                    disabled={false}
+                                    readOnly={isReadOnly}
                                   />
                                 </button>
                               );
@@ -501,61 +482,13 @@ export default function UserSeatGrid({
               </div>
             ) : (
               /* Row View: Horizontal Row Layout Grouped by Price Category */
-              <div className="space-y-4 pb-4 pt-1 select-none">
+              <div className="space-y-4 pb-1 pt-1 select-none">
                 {priceGroups.map((group) => (
                   <div
                     key={group.price}
                     className="border border-slate-200/90 rounded-2xl p-2 sm:p-3 space-y-3 bg-white shadow-sm overflow-x-auto scrollbar-thin"
                   >
-                    {/* Price Category Top Header with Default Color Background */}
-                    <div className="w-full bg-[#12193b] text-white rounded-xl p-3 sm:p-3.5 border border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
-                      {/* Left: Block Name & Category Name + Badges */}
-                      <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
-                        {/* Block Name inside Block Category */}
-                        <span className="bg-sky-500 text-slate-950 font-black text-xs sm:text-sm px-2.5 py-1 rounded-lg uppercase tracking-wider shadow-xs flex items-center gap-1.5">
-                          <i className="fa-solid fa-layer-group text-[11px]" />
-                          <span>Block {activeBlock}</span>
-                        </span>
-
-                        {/* Category Name */}
-                        <span className="bg-white/10 text-white font-extrabold text-xs sm:text-sm px-2.5 py-1 rounded-lg border border-white/15 tracking-wide flex items-center gap-1.5">
-                          <i className="fa-solid fa-crown text-amber-400 text-[10px]" />
-                          <span>{group.tierName ? `${group.tierName} Category` : "Standard Category"}</span>
-                        </span>
-
-                        {/* Availability Status */}
-                        {isCounterOnly ? (
-                          <span className="text-[11px] sm:text-xs font-bold text-amber-300 bg-amber-950/70 border border-amber-700/70 px-2 py-0.5 rounded-md flex items-center gap-1">
-                            <i className="fa-solid fa-store text-[10px]" />
-                            <span>Counter Only • {group.availableSeats} Available</span>
-                          </span>
-                        ) : (
-                          <span className="text-[11px] sm:text-xs font-bold text-emerald-400 bg-emerald-950/70 border border-emerald-800/70 px-2 py-0.5 rounded-md flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
-                            <span>{group.availableSeats} Available</span>
-                          </span>
-                        )}
-
-                        <span className="text-[11px] sm:text-xs font-semibold text-slate-300 bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">
-                          Total {group.totalSeats} Seats
-                        </span>
-                      </div>
-
-                      {/* Right: Price BOLD and BIG as per section and screen */}
-                      <div className="flex items-baseline justify-between sm:justify-end gap-2 pt-1.5 sm:pt-0 border-t border-white/10 sm:border-t-0 shrink-0">
-                        <span className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider sm:hidden">
-                          Seat Price:
-                        </span>
-                        <div className="flex items-baseline gap-1">
-                          <span className="text-xl sm:text-2xl md:text-3xl font-black text-amber-400 font-brand tracking-tight drop-shadow-sm">
-                            ₹{group.price}
-                          </span>
-                          <span className="text-xs sm:text-sm font-bold text-slate-300">
-                            / seat
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                    {renderCategoryHeader(group)}
 
                     {/* Horizontal Rows */}
                     <div className="space-y-2 pt-0.5 min-w-max">
@@ -601,9 +534,9 @@ export default function UserSeatGrid({
                                     isBooked
                                       ? "opacity-45 cursor-not-allowed"
                                       : isReserved
-                                      ? "opacity-90 cursor-not-allowed"
+                                      ? "opacity-75 cursor-not-allowed"
                                       : isReadOnly
-                                      ? "opacity-80 cursor-not-allowed pointer-events-none"
+                                      ? "opacity-75 cursor-not-allowed pointer-events-none"
                                       : isSelected
                                       ? "scale-115 drop-shadow-md cursor-pointer"
                                       : "hover:scale-110 active:scale-95 cursor-pointer"
@@ -616,7 +549,8 @@ export default function UserSeatGrid({
                                     isSelected={isSelected}
                                     label={seat.seatNumber}
                                     sizeClass="w-[20px] h-[24px] sm:w-[22px] sm:h-[26px]"
-                                    disabled={isReadOnly}
+                                    disabled={false}
+                                    readOnly={isReadOnly}
                                   />
                                 </button>
                               );

@@ -8,8 +8,7 @@ import Header from "../components/Header";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import {
   signInWithGoogle,
-  quickDemoGoogleLogin,
-  signInWithEmail,
+  signInWithEmailAndMobile,
   signUpWithEmail,
   resetPassword,
   getCustomerProfile,
@@ -60,7 +59,9 @@ function ProfileContent() {
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
+  const [showNoAccountModal, setShowNoAccountModal] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [photoFailed, setPhotoFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [notifications, setNotifications] = useState(true);
 
@@ -132,24 +133,35 @@ function ProfileContent() {
     let existingProfile = await getCustomerProfile(userId);
 
     if (existingProfile) {
-      if (!existingProfile.mobile && userMobile) {
-        existingProfile.mobile = userMobile;
+      const mergedMobile = existingProfile.mobile || userMobile || "";
+      const mergedPhoto = existingProfile.profile_photo || googlePhoto || "";
+      const needsSync =
+        (!existingProfile.mobile && userMobile) ||
+        (!existingProfile.profile_photo && googlePhoto);
+
+      if (needsSync) {
+        existingProfile = {
+          ...existingProfile,
+          mobile: mergedMobile || existingProfile.mobile,
+          profile_photo: mergedPhoto || existingProfile.profile_photo,
+        };
         try {
           await saveCustomerProfile({
             id: userId,
-            mobile: userMobile,
+            mobile: mergedMobile || null,
             full_name: existingProfile.full_name || googleName,
             email: existingProfile.email || googleEmail,
-            profile_photo: existingProfile.profile_photo || googlePhoto,
+            profile_photo: mergedPhoto || null,
           });
         } catch (e) {}
       }
 
       setProfile(existingProfile);
+      setPhotoFailed(false);
       setFullNameInput(existingProfile.full_name || googleName);
       setEmailInput(existingProfile.email || googleEmail);
-      setPhotoInput(existingProfile.profile_photo || googlePhoto);
-      setMobileInput(existingProfile.mobile || userMobile || "");
+      setPhotoInput(mergedPhoto);
+      setMobileInput(mergedMobile);
       setStep("VIEW_PROFILE");
       if (existingProfile.mobile) {
         try {
@@ -213,10 +225,11 @@ function ProfileContent() {
         if (user) {
           await handleAuthenticatedUser(user);
         } else {
-          // 2. Check cached profile fallback
+          // 2. Check cached profile fallback and sync latest profile photo/details from Supabase
           const cached = getSavedCustomerProfile();
           if (cached && cached.id) {
             setProfile(cached);
+            setPhotoFailed(false);
             setFullNameInput(cached.full_name || "");
             setEmailInput(cached.email || "");
             setPhotoInput(cached.profile_photo || "");
@@ -226,6 +239,20 @@ function ProfileContent() {
               loadCustomerStats(cached.mobile);
             }
             recordCustomerVisit();
+
+            getCustomerProfile(cached.id)
+              .then((fresh) => {
+                if (!fresh) return;
+                setProfile((prev) => ({ ...(prev || {}), ...fresh }));
+                if (fresh.profile_photo) {
+                  setPhotoInput(fresh.profile_photo);
+                  setPhotoFailed(false);
+                }
+                if (fresh.full_name) setFullNameInput(fresh.full_name);
+                if (fresh.email) setEmailInput(fresh.email);
+                if (fresh.mobile) setMobileInput(fresh.mobile);
+              })
+              .catch(() => {});
           } else {
             setStep("SIGN_IN");
           }
@@ -256,15 +283,16 @@ function ProfileContent() {
     };
   }, [redirectUrl, router]);
 
-  // Manual Email & Password authentication handler
+  // Manual Email/Mobile authentication handler
   const handleManualAuth = async (e) => {
     e.preventDefault();
     setErrorMsg("");
+    setShowNoAccountModal(false);
     setSuccessMsg("");
 
     const cleanEmail = manualEmail.trim();
-    if (!cleanEmail) {
-      setErrorMsg("Please enter your email or Gmail address.");
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg("Please enter a valid Gmail or email address.");
       return;
     }
 
@@ -282,6 +310,39 @@ function ProfileContent() {
       return;
     }
 
+    if (authMode === "signin") {
+      const cleanMobile = manualMobile.replace(/\D/g, "").slice(-10);
+      if (cleanMobile.length !== 10) {
+        setErrorMsg("Please enter a valid 10-digit mobile number.");
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const signedProfile = await signInWithEmailAndMobile(cleanEmail, cleanMobile);
+        setProfile(signedProfile);
+        setAuthUserId(signedProfile.id || null);
+        setFullNameInput(signedProfile.full_name || "");
+        setEmailInput(signedProfile.email || cleanEmail);
+        setPhotoInput(signedProfile.profile_photo || "");
+        setMobileInput(signedProfile.mobile || cleanMobile);
+        recordCustomerVisit();
+        router.replace(redirectUrl || "/");
+      } catch (err) {
+        if (err?.code === "ACCOUNT_NOT_FOUND") {
+          setShowNoAccountModal(true);
+        } else {
+          setErrorMsg(
+            err?.message ||
+              "Unable to sign in right now. Please check your details and try again."
+          );
+        }
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (!manualPassword || manualPassword.length < 6) {
       setErrorMsg("Password must be at least 6 characters.");
       return;
@@ -289,41 +350,31 @@ function ProfileContent() {
 
     setLoading(true);
     try {
-      if (authMode === "signup") {
-        if (!manualFullName.trim()) {
-          setErrorMsg("Please enter your full name.");
-          setLoading(false);
-          return;
-        }
+      if (!manualFullName.trim()) {
+        setErrorMsg("Please enter your full name.");
+        setLoading(false);
+        return;
+      }
 
-        const cleanMobile = manualMobile.replace(/\D/g, "").slice(-10);
-        if (cleanMobile.length !== 10) {
-          setErrorMsg("Please enter a valid 10-digit mobile number.");
-          setLoading(false);
-          return;
-        }
+      const cleanMobile = manualMobile.replace(/\D/g, "").slice(-10);
+      if (cleanMobile.length !== 10) {
+        setErrorMsg("Please enter a valid 10-digit mobile number.");
+        setLoading(false);
+        return;
+      }
 
-        const data = await signUpWithEmail(cleanEmail, manualPassword, manualFullName, cleanMobile);
-        if (data?.session?.user) {
-          await handleAuthenticatedUser(data.session.user);
-        } else if (data?.user && !data?.session) {
-          setSuccessMsg("Account created! Please check your email to confirm your account, then sign in.");
-          setAuthMode("signin");
-        } else if (data?.user) {
-          await handleAuthenticatedUser(data.user);
-        }
-      } else {
-        // Sign In
-        const data = await signInWithEmail(cleanEmail, manualPassword);
-        if (data?.user) {
-          await handleAuthenticatedUser(data.user);
-        }
+      const data = await signUpWithEmail(cleanEmail, manualPassword, manualFullName, cleanMobile);
+      if (data?.session?.user) {
+        await handleAuthenticatedUser(data.session.user);
+      } else if (data?.user && !data?.session) {
+        setSuccessMsg("Account created successfully! You can now sign in with your Gmail and mobile number.");
+        setAuthMode("signin");
+      } else if (data?.user) {
+        await handleAuthenticatedUser(data.user);
       }
     } catch (err) {
       let msg = err.message || "Authentication failed.";
-      if (msg.includes("Invalid login credentials")) {
-        msg = "Incorrect email or password. Please try again.";
-      } else if (msg.includes("User already registered")) {
+      if (msg.includes("User already registered")) {
         msg = "An account with this email already exists. Switched to Sign In.";
         setAuthMode("signin");
       }
@@ -346,27 +397,6 @@ function ProfileContent() {
       await signInWithGoogle(target);
     } catch (err) {
       setErrorMsg(err.message || "Failed to initialize Google Sign In.");
-      setLoading(false);
-    }
-  };
-
-  // Instant 1-Click Demo Google Login for rapid testing
-  const handleQuickDemoLogin = async () => {
-    setErrorMsg("");
-    setLoading(true);
-    try {
-      const demo = await quickDemoGoogleLogin();
-      setProfile(demo);
-      setFullNameInput(demo.full_name);
-      setEmailInput(demo.email);
-      setMobileInput(demo.mobile);
-      setStep("VIEW_PROFILE");
-      if (redirectUrl) {
-        router.replace(redirectUrl);
-      }
-    } catch (err) {
-      setErrorMsg("Quick login failed. Please try again.");
-    } finally {
       setLoading(false);
     }
   };
@@ -558,6 +588,7 @@ function ProfileContent() {
                     onClick={() => {
                       setAuthMode("signin");
                       setErrorMsg("");
+                      setShowNoAccountModal(false);
                     }}
                     className={`flex-1 py-2 rounded-xl transition-all cursor-pointer ${
                       authMode === "signin"
@@ -572,6 +603,7 @@ function ProfileContent() {
                     onClick={() => {
                       setAuthMode("signup");
                       setErrorMsg("");
+                      setShowNoAccountModal(false);
                     }}
                     className={`flex-1 py-2 rounded-xl transition-all cursor-pointer ${
                       authMode === "signup"
@@ -583,7 +615,7 @@ function ProfileContent() {
                   </button>
                 </div>
 
-                {/* Manual Email & Password Form */}
+                {/* Sign In (Gmail + Mobile) / Create Account Form */}
                 <form onSubmit={handleManualAuth} className="space-y-3.5 text-left">
                   {/* Full Name (Sign Up only) */}
                   {authMode === "signup" && (
@@ -605,8 +637,29 @@ function ProfileContent() {
                     </div>
                   )}
 
-                  {/* Mobile Number (Sign Up only) */}
-                  {authMode === "signup" && (
+                  {/* Gmail / Email Address */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                      Gmail Address <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative flex items-center">
+                      <i className="fa-solid fa-envelope absolute left-3.5 text-slate-400 text-xs" />
+                      <input
+                        type="email"
+                        required
+                        value={manualEmail}
+                        onChange={(e) => {
+                          setManualEmail(e.target.value);
+                          if (showNoAccountModal) setShowNoAccountModal(false);
+                        }}
+                        placeholder="you@gmail.com"
+                        className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-100 rounded-xl text-xs font-bold text-slate-900 outline-none transition-all placeholder:text-slate-400"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Mobile Number (Sign In & Sign Up) */}
+                  {authMode !== "forgot" && (
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
                         Mobile Number <span className="text-rose-500">*</span>
@@ -620,7 +673,10 @@ function ProfileContent() {
                           required
                           maxLength={10}
                           value={manualMobile}
-                          onChange={(e) => setManualMobile(e.target.value.replace(/\D/g, ""))}
+                          onChange={(e) => {
+                            setManualMobile(e.target.value.replace(/\D/g, ""));
+                            if (showNoAccountModal) setShowNoAccountModal(false);
+                          }}
                           placeholder="10-digit mobile number"
                           className="w-full pl-12 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-100 rounded-xl text-xs font-bold text-slate-900 outline-none transition-all placeholder:text-slate-400 font-mono tracking-wider"
                         />
@@ -628,44 +684,12 @@ function ProfileContent() {
                     </div>
                   )}
 
-                  {/* Email / Gmail Address */}
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                      Email or Gmail <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative flex items-center">
-                      <i className="fa-solid fa-envelope absolute left-3.5 text-slate-400 text-xs" />
-                      <input
-                        type="email"
-                        required
-                        value={manualEmail}
-                        onChange={(e) => setManualEmail(e.target.value)}
-                        placeholder="you@gmail.com"
-                        className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-100 rounded-xl text-xs font-bold text-slate-900 outline-none transition-all placeholder:text-slate-400"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Password Input */}
-                  {authMode !== "forgot" && (
+                  {/* Password Input (Create Account only) */}
+                  {authMode === "signup" && (
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="block text-[11px] font-bold text-slate-700 uppercase">
-                          Password <span className="text-rose-500">*</span>
-                        </label>
-                        {authMode === "signin" && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAuthMode("forgot");
-                              setErrorMsg("");
-                            }}
-                            className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
-                          >
-                            Forgot?
-                          </button>
-                        )}
-                      </div>
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                        Password <span className="text-rose-500">*</span>
+                      </label>
                       <div className="relative flex items-center">
                         <i className="fa-solid fa-lock absolute left-3.5 text-slate-400 text-xs" />
                         <input
@@ -708,8 +732,8 @@ function ProfileContent() {
                     disabled={
                       loading ||
                       !manualEmail.trim() ||
-                      (authMode === "signup" && (manualMobile.length !== 10 || !manualFullName.trim())) ||
-                      (authMode !== "forgot" && manualPassword.length < 6)
+                      (authMode !== "forgot" && manualMobile.length !== 10) ||
+                      (authMode === "signup" && (!manualFullName.trim() || manualPassword.length < 6))
                     }
                     className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 active:scale-[0.98] text-white font-black text-xs py-3 px-4 rounded-xl shadow-md hover:shadow-indigo-200/50 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   >
@@ -745,44 +769,35 @@ function ProfileContent() {
                     type="button"
                     onClick={handleGoogleSignIn}
                     disabled={loading}
-                    className="w-full bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 font-extrabold text-xs py-3 px-4 rounded-xl border border-slate-200 hover:border-slate-300 shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-2.5 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer"
+                    className="w-full bg-gradient-to-r from-[#1a73e8] to-[#1557b0] hover:from-[#1765cc] hover:to-[#124a96] active:scale-[0.98] text-white font-extrabold text-xs py-3 px-4 rounded-xl shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2.5 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer border-0"
                   >
-                    {loading ? (
-                      <i className="fa-solid fa-spinner animate-spin text-indigo-600 text-sm" />
-                    ) : (
-                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-                        <path
-                          fill="#4285F4"
-                          d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                        />
-                        <path
-                          fill="#EA4335"
-                          d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                        />
-                      </svg>
-                    )}
-                    <span className="text-slate-800 text-xs font-black tracking-tight">
+                    <span className="w-6 h-6 rounded-full bg-white flex items-center justify-center shrink-0 shadow-xs">
+                      {loading ? (
+                        <i className="fa-solid fa-spinner animate-spin text-[#1a73e8] text-xs" />
+                      ) : (
+                        <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
+                          <path
+                            fill="#4285F4"
+                            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                          />
+                        </svg>
+                      )}
+                    </span>
+                    <span className="text-white text-xs font-black tracking-tight">
                       {loading ? "Connecting to Google..." : "Continue with Google"}
                     </span>
-                  </button>
-
-                  {/* Fast 1-Click Demo Google Account for Instant Testing */}
-                  <button
-                    type="button"
-                    onClick={handleQuickDemoLogin}
-                    disabled={loading}
-                    className="w-full mt-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-[0.98] text-white font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <i className="fa-solid fa-bolt text-amber-300" />
-                    <span>Instant 1-Click Test Login (Google Demo)</span>
                   </button>
                 </div>
 
@@ -817,9 +832,15 @@ function ProfileContent() {
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-slate-100 shadow-xl space-y-5 animate-in fade-in">
               <div className="text-center space-y-2">
                 <div className="w-16 h-16 rounded-full overflow-hidden ring-4 ring-indigo-100 mx-auto bg-slate-100 flex items-center justify-center shadow-md">
-                  {photoInput ? (
+                  {photoInput && !photoFailed ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={photoInput} alt="Google Avatar" className="w-full h-full object-cover" />
+                    <img
+                      src={photoInput}
+                      alt="Google Avatar"
+                      referrerPolicy="no-referrer"
+                      onError={() => setPhotoFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
                   ) : (
                     <span className="text-2xl font-black text-indigo-600">
                       {(fullNameInput || "U").charAt(0).toUpperCase()}
@@ -909,11 +930,13 @@ function ProfileContent() {
 
                 <div className="relative flex items-center gap-3.5">
                   <div className="w-16 h-16 rounded-full overflow-hidden ring-2 ring-amber-400 flex-shrink-0 bg-slate-700 flex items-center justify-center shadow-md">
-                    {profile.profile_photo ? (
+                    {(profile.profile_photo || photoInput) && !photoFailed ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={profile.profile_photo}
-                        alt="Profile"
+                        src={profile.profile_photo || photoInput}
+                        alt={profile.full_name || "Profile"}
+                        referrerPolicy="no-referrer"
+                        onError={() => setPhotoFailed(true)}
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -1125,6 +1148,67 @@ function ProfileContent() {
             </>
           )}
         </div>
+
+        {/* No Account Found Popup Modal */}
+        {showNoAccountModal && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="no-account-modal-title"
+          >
+            <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden text-center">
+              <div className="bg-gradient-to-r from-[#12193b] via-[#1b2758] to-[#2b2d6e] px-6 pt-6 pb-5 text-white relative">
+                <button
+                  type="button"
+                  onClick={() => setShowNoAccountModal(false)}
+                  aria-label="Close"
+                  className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer"
+                >
+                  <i className="fa-solid fa-xmark text-sm" />
+                </button>
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-500 to-amber-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-rose-500/30 mb-3">
+                  <i className="fa-solid fa-user-plus text-xl" />
+                </div>
+                <h3 id="no-account-modal-title" className="text-lg font-black font-brand tracking-tight">
+                  You Have No Account
+                </h3>
+              </div>
+
+              <div className="p-6 space-y-4">
+                <p className="text-xs text-slate-600 font-medium leading-relaxed">
+                  No existing account matched{" "}
+                  <span className="font-bold text-slate-900">{manualEmail}</span> and{" "}
+                  <span className="font-bold text-slate-900">+91 {manualMobile}</span>. Please create a new account to continue.
+                </p>
+
+                <div className="space-y-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNoAccountModal(false);
+                      setErrorMsg("");
+                      setAuthMode("signup");
+                    }}
+                    className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 active:scale-[0.98] text-white font-black text-xs py-3 px-4 rounded-xl shadow-md shadow-indigo-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <i className="fa-solid fa-user-plus" />
+                    <span>Create Account</span>
+                    <i className="fa-solid fa-arrow-right text-[10px]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowNoAccountModal(false)}
+                    className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 px-4 rounded-xl transition-colors cursor-pointer"
+                  >
+                    Check Details
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Fixed Bottom Navigation Bar */}
         <BottomNav active="profile" />

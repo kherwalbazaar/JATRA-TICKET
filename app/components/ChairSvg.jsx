@@ -11,8 +11,10 @@ export default function ChairSvg({
   label,
   sizeClass = "w-4 h-5",
   disabled = false,
+  readOnly = false,
 }) {
   const isUnavailable = isBooked || isLocked || isReserved;
+  const isNonInteractive = disabled || readOnly;
 
   // Real-Time UI Colour Specifications:
   // Available = Green | Reserved = Orange | Booked = Red | Selected by current customer = Deep Pink
@@ -56,6 +58,8 @@ export default function ChairSvg({
       className={`${sizeClass} transition-all duration-200 select-none ${
         disabled
           ? "cursor-not-allowed opacity-50"
+          : readOnly
+          ? "cursor-not-allowed"
           : isBooked
           ? "cursor-not-allowed opacity-85"
           : (isReserved || isLocked)
@@ -64,7 +68,7 @@ export default function ChairSvg({
           ? "cursor-pointer active:scale-95"
           : "cursor-pointer active:scale-95"
       }`}
-      onClick={!disabled && !isUnavailable ? onClick : undefined}
+      onClick={!isNonInteractive && !isUnavailable ? onClick : undefined}
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >

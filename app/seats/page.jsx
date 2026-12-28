@@ -69,6 +69,7 @@ function SeatSelectionContent() {
   const eventIdParam = searchParams.get("eventId") || "";
   const blockParam = searchParams.get("block") || "";
   const selectEventParam = searchParams.get("selectEvent") === "1";
+  const [openedViaSelector] = useState(selectEventParam);
   const [eventId, setEventId] = useState(eventIdParam);
   const [eventName, setEventName] = useState(searchParams.get("event") || "Event");
   const [currentEventData, setCurrentEventData] = useState(null);
@@ -307,7 +308,7 @@ function SeatSelectionContent() {
   useEffect(() => {
     const prev = prevAdminEventIdRef.current;
     prevAdminEventIdRef.current = adminActiveEventId;
-    if (!adminActiveEventId || showEventList) return;
+    if (!adminActiveEventId || showEventList || eventIdParam) return;
     const switchedLive = prev !== null && prev !== adminActiveEventId;
     const needsInitial = !eventIdParam && !eventId;
     if (!switchedLive && !needsInitial) return;
@@ -372,7 +373,7 @@ function SeatSelectionContent() {
     window.history.replaceState(
       null,
       "",
-      `/seats?event=${encodeURIComponent(nextName)}&eventId=${encodeURIComponent(nextId)}`
+      `/seats?event=${encodeURIComponent(nextName)}&eventId=${encodeURIComponent(nextId)}${openedViaSelector ? "&selectEvent=1" : ""}`
     );
   };
 
@@ -652,41 +653,64 @@ function SeatSelectionContent() {
           }
         }
       `}</style>
-      <div className="bg-[#f8faff] min-h-screen relative pb-28 shadow-2xl flex flex-col overflow-hidden">
-        <button
-          onClick={() => {
-            if (selectEventParam && !showEventList) {
-              setShowEventList(true);
-              return;
-            }
-            router.back();
-          }}
-          aria-label="Go back"
-          className="absolute top-4 left-4 z-50 w-10 h-10 flex items-center justify-center rounded-xl bg-white text-slate-700 shadow-md border border-slate-200 text-sm active:scale-95 transition-transform"
-        >
-          <i className="fa-solid fa-arrow-left" />
-        </button>
+      <div
+        className={`bg-[#f8faff] min-h-screen relative shadow-2xl flex flex-col overflow-x-clip ${
+          !showEventList && activeBlock && !isActiveBlockCounter && selected.length > 0
+            ? "pb-36"
+            : "pb-4"
+        }`}
+      >
+        {/* Sticky Header */}
+        <header className="bg-[#12193b] text-white px-4 py-3 flex items-center justify-between sticky top-0 z-50 shadow-md gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              onClick={() => {
+                if (openedViaSelector && !showEventList) {
+                  setShowEventList(true);
+                  return;
+                }
+                router.back();
+              }}
+              aria-label="Go back"
+              className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm active:scale-95 transition-transform shrink-0"
+            >
+              <i className="fa-solid fa-arrow-left" />
+            </button>
+            <div className="min-w-0">
+              <h2 className="text-base font-black font-brand truncate leading-tight">
+                {showEventList ? "Upcoming Events" : `${eventName} - Seating Map`}
+              </h2>
+              <p className="text-[10px] text-slate-300 font-medium truncate">
+                {showEventList
+                  ? "Select an event to view details & open its seating map"
+                  : "Tap any block to view rows • Green blocks book online"}
+              </p>
+            </div>
+          </div>
+
+          {showEventList ? (
+            upcomingEvents.length > 0 && (
+              <span className="bg-white/10 text-amber-300 border border-white/15 text-[10px] font-black px-2.5 py-1 rounded-full whitespace-nowrap shrink-0">
+                {Math.min(upcomingEvents.length, showAllUpcoming ? upcomingEvents.length : 5)} of {upcomingEvents.length} Shows
+              </span>
+            )
+          ) : (
+            openedViaSelector && upcomingEvents.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowEventList(true)}
+                className="text-[11px] font-extrabold text-amber-300 bg-white/10 hover:bg-white/20 border border-white/15 px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-colors active:scale-95 shrink-0"
+              >
+                <i className="fa-solid fa-calendar-days text-[10px]" />
+                <span>Change Event ({upcomingEvents.length})</span>
+              </button>
+            )
+          )}
+        </header>
 
         <div className="flex-1 p-4 space-y-4">
           {showEventList ? (
-            <div className="space-y-3 pt-1">
-              <div className="pl-12 pr-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-lg font-black text-slate-900 font-brand leading-tight">
-                      Upcoming Events
-                    </h2>
-                    <p className="text-xs text-slate-500 font-medium">
-                      Select an event to view details &amp; open its seating map
-                    </p>
-                  </div>
-                  {upcomingEvents.length > 0 && (
-                    <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black px-2.5 py-1 rounded-full whitespace-nowrap">
-                      {Math.min(upcomingEvents.length, showAllUpcoming ? upcomingEvents.length : 5)} of {upcomingEvents.length} Shows
-                    </span>
-                  )}
-                </div>
-              </div>
+            <div className="space-y-3">
 
               {eventsLoading && upcomingEvents.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
@@ -799,43 +823,6 @@ function SeatSelectionContent() {
           <>
           {/* Block Selection Map */}
           <div className="w-full bg-transparent p-0 space-y-2">
-            <div className="flex items-center justify-end gap-2 pl-12 mb-1 min-h-[36px]">
-              {upcomingEvents.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowEventList(true)}
-                  className="text-[11px] font-extrabold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-colors active:scale-95"
-                >
-                  <i className="fa-solid fa-calendar-days text-[10px]" />
-                  <span>Change Event ({upcomingEvents.length})</span>
-                </button>
-              )}
-            </div>
-
-            {eventOptions.length > 1 && (
-              <div className="flex flex-wrap justify-center gap-2 mb-3">
-                {eventOptions.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => chooseEvent(opt)}
-                    className={`text-[10px] font-black uppercase tracking-wide px-3 py-1.5 rounded-full border transition-all ${
-                      eventId === opt.id
-                        ? "bg-sky-500 border-sky-300 text-white"
-                        : "bg-white border-slate-300 text-slate-700 shadow-xs"
-                    }`}
-                  >
-                    {opt.name}
-                  </button>
-                ))}
-              </div>
-            )}
-            <h2 className="text-center text-lg font-black text-slate-900 font-brand mb-1">
-              {eventName} - Seating Map
-            </h2>
-            <p className="text-center text-slate-500 text-xs mb-3">
-              Click on any block (especially <span className="text-emerald-600 font-semibold">Block B1</span>) to view and book seats
-            </p>
             {currentEventData && (
               <div className="w-full rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-white mb-3">
                 {!blockTapped && currentEventData.banner && (
@@ -1203,7 +1190,7 @@ function SeatSelectionContent() {
           </div>
 
           {/* UserSeatGrid: Reactive real-time seat availability map */}
-          <div ref={seatGridRef} id="seat-grid-container" className="scroll-mt-6 pt-1 -mx-2 sm:mx-0">
+          <div ref={seatGridRef} id="seat-grid-container" className="scroll-mt-[64px] pt-0 -mx-2 sm:mx-0">
             <UserSeatGrid
               showId={eventId}
               eventId={eventId}

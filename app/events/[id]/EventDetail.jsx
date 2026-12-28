@@ -7,7 +7,8 @@ import { subscribeEvents, fetchEvents, getEventExpiryInfo, isLogoUrl } from "../
 import { getImageSource } from "../../components/BannerImage";
 import { getSavedCustomerProfile } from "../../../lib/supabase";
 import LoginRequiredModal from "../../components/LoginRequiredModal";
-import { findParty, findPartyForEvent } from "../../../lib/parties";
+import { findParty, findPartyForEvent, subscribeParties } from "../../../lib/parties";
+import { refreshCatalog } from "../../../lib/catalogStore";
 import { splitPhoneNumbers } from "../../../lib/phoneNumbers";
 
 const firstValue = (...values) => values.find((value) => value !== undefined && value !== null && value !== "");
@@ -75,9 +76,18 @@ export default function EventDetail({ id }) {
   const [showAllTerms, setShowAllTerms] = useState(false);
   const [event, setEvent] = useState(null);
   const [allEvents, setAllEvents] = useState([]);
+  const [partiesList, setPartiesList] = useState([]);
   const [fetching, setFetching] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [showLoginModal, setShowLoginModal] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeParties((list) => {
+      if (Array.isArray(list)) setPartiesList(list);
+    });
+    refreshCatalog("parties", { force: true }).catch(() => {});
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -274,12 +284,12 @@ export default function EventDetail({ id }) {
   );
   const cast = normalizeCast(castSource);
   const contact = event?.contact || event?.contactInformation || {};
-  const partyInfo = findPartyForEvent(event) || findParty(id) || null;
+  const partyInfo = findPartyForEvent(event, partiesList) || findParty(id, partiesList) || null;
   const partyName = firstValue(partyInfo?.name, event?.partyName, event?.party_name, event?.name);
   const partyGenre = firstValue(partyInfo?.genre, event?.genre, "Santali Cultural Opera");
   const partyLocation = firstValue(partyInfo?.location, event?.partyLocation, event?.committeeLocation, event?.location);
-  const partyDirector = firstValue(partyInfo?.director, event?.director, credits?.director);
-  const partyWriter = firstValue(partyInfo?.writer, event?.writer, credits?.writer);
+  const partyDirector = firstValue(partyInfo?.director, event?.director, event?.directorName, credits?.director, credits?.directorName);
+  const partyWriter = firstValue(partyInfo?.writer, event?.writer, event?.writerName, credits?.writer, credits?.writerName);
   const partyPhone1 = firstValue(partyInfo?.phone, event?.phone, contact?.phone);
   const partyPhone2 = firstValue(partyInfo?.phone2, event?.phone2, "");
   const partyPhones = splitPhoneNumbers(partyPhone1, partyPhone2);
@@ -294,11 +304,27 @@ export default function EventDetail({ id }) {
     event?.committeeAddr,
     event?.committee?.address
   );
-  const locationAddress = committeeAddress || address;
+  const eventLocation = firstValue(committeeAddress, event?.location, event?.venue);
+  const locationAddress = eventLocation || address;
   const phone = firstValue(contact.phone, contact.mobile, event?.contactNumber, event?.mdPhone, event?.phone, partyPhone1);
   const contactNumbers = splitPhoneNumbers(phone);
   const managingDirector = firstValue(contact.md, contact.managingDirector, event?.managingDirector, event?.mdName, partyDirector);
   const committee = event?.committee || contact.committee;
+  const committeeDisplayName = firstValue(
+    event?.committeeName,
+    event?.committee_name,
+    event?.organizationName,
+    committee,
+    event?.organizer,
+    event?.name,
+    "Event"
+  );
+  const locationCommittee = firstValue(
+    event?.committeeName,
+    event?.committee_name,
+    event?.organizationName,
+    committee
+  );
   const about = event?.about || "";
   // Only keep URLs the browser can actually load (remote/data URLs).
   // Local paths like "/jarpa.png" 404 because the project has no public/ folder.
@@ -377,6 +403,55 @@ export default function EventDetail({ id }) {
     window.location.href = seatsUrl;
   };
 
+  const renderBookTicketCta = () => {
+    if (expiryInfo.isExpired) {
+      return (
+        <div className="space-y-2.5">
+          <div className="w-full bg-slate-100 border-2 border-slate-200 rounded-2xl p-4 text-center space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-rose-600 font-black text-xs uppercase tracking-wide">
+              <i className="fa-solid fa-ban" />
+              <span>Booking Closed</span>
+            </div>
+            <p className="text-xs font-black text-slate-800">
+              This event is expired on date {expiryInfo.formattedDate}
+            </p>
+            <p className="text-[10px] text-slate-500 font-medium">
+              Seat selection and ticket booking are unavailable for completed shows.
+            </p>
+          </div>
+          <Link
+            href="/events"
+            className="w-full bg-[#12193b] hover:bg-[#1a2350] text-white font-extrabold text-xs py-3 rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-95 transition-transform"
+          >
+            <i className="fa-solid fa-calendar-days text-amber-400" />
+            <span>Explore Upcoming Events</span>
+          </Link>
+        </div>
+      );
+    }
+    if (event?.isPartyOnly) {
+      return (
+        <a
+          href={`tel:${(partyPhone1 || partyPhones[0] || "").replace(/[^\d+]/g, "")}`}
+          className="btn-book-ticket-glow w-full bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white font-black text-base py-3.5 rounded-2xl shadow-xl active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 cursor-pointer border-0 select-none hover:brightness-110"
+        >
+          <i className="fa-solid fa-phone-volume text-xl" />
+          <span className="tracking-wide uppercase text-sm sm:text-base font-black drop-shadow-sm">Call Troupe for Bookings</span>
+        </a>
+      );
+    }
+    return (
+      <button
+        onClick={handleBookTicketNow}
+        className="btn-book-ticket-glow w-full bg-gradient-to-r from-rose-500 via-pink-600 to-amber-500 text-white font-black text-base py-3.5 rounded-2xl shadow-xl active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 cursor-pointer border-0 select-none hover:brightness-110"
+      >
+        <i className="fa-solid fa-ticket ticket-icon-wiggle text-xl" />
+        <span className="tracking-wide uppercase text-sm sm:text-base font-black drop-shadow-sm">Book Ticket Now</span>
+        <i className="fa-solid fa-angles-right text-xs ml-0.5 animate-pulse" />
+      </button>
+    );
+  };
+
   return (
     <div className="standalone-detail-page bg-slate-900 min-h-screen text-slate-800 antialiased selection:bg-rose-500 selection:text-white">
       <div className="bg-[#f8faff] min-h-screen relative pb-24 sm:pb-28 shadow-2xl flex flex-col overflow-hidden">
@@ -390,7 +465,7 @@ export default function EventDetail({ id }) {
 
         {/* Banner - only when a loadable image exists */}
         {topBanner && (
-          <div className="w-full overflow-hidden bg-slate-100">
+          <div className="w-full overflow-hidden bg-slate-100 mt-1">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={topBanner}
@@ -422,10 +497,16 @@ export default function EventDetail({ id }) {
             </div>
           )}
 
-          {/* Event Name & Party Tag */}
+          {/* Committee Name, Party Tag & Event Location */}
           <div>
-            <h1 className="text-xl font-black text-slate-900 font-brand">{event?.name || "Event"}</h1>
+            <h1 className="text-xl font-black text-slate-900 font-brand">{committeeDisplayName}</h1>
             <p className="text-xs text-indigo-600 font-bold mt-0.5">{partyName || event?.partyName || event?.organizer || "Santali Opera Show"}</p>
+            {locationAddress && (
+              <p className="text-xs text-slate-600 font-semibold mt-1 flex items-center gap-1.5">
+                <i className="fa-solid fa-location-dot text-rose-500 text-[11px] flex-shrink-0" />
+                <span>{locationAddress}</span>
+              </p>
+            )}
           </div>
 
           {/* =========================================================
@@ -434,17 +515,9 @@ export default function EventDetail({ id }) {
              ========================================================= */}
           {partyName && (
             <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <span className="text-base">🎭</span>
-                  <h3 className="text-sm font-black text-slate-900 font-brand">Opera Troupe / Party</h3>
-                </div>
-                <Link
-                  href="/parties"
-                  className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-100 flex items-center gap-1 active:scale-95 transition-transform"
-                >
-                  All Parties <i className="fa-solid fa-arrow-right text-[8px]" />
-                </Link>
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                <span className="text-base">🎭</span>
+                <h3 className="text-sm font-black text-slate-900 font-brand">Opera Party</h3>
               </div>
 
               <div className="flex items-start gap-3">
@@ -489,28 +562,26 @@ export default function EventDetail({ id }) {
               </div>
 
               {/* Director & Writer Details */}
-              {(partyDirector || partyWriter) && (
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  {partyDirector ? (
-                    <div className="bg-slate-50/80 rounded-xl p-2.5 border border-slate-100">
-                      <div className="flex items-center gap-1 text-[9px] text-slate-400 font-bold uppercase tracking-wider">
-                        <i className="fa-solid fa-user-tie text-indigo-500 text-[9px]" />
-                        <span>Director</span>
-                      </div>
-                      <p className="text-xs font-black text-slate-800 mt-0.5 truncate">{partyDirector}</p>
-                    </div>
-                  ) : null}
-                  {partyWriter ? (
-                    <div className="bg-slate-50/80 rounded-xl p-2.5 border border-slate-100">
-                      <div className="flex items-center gap-1 text-[9px] text-slate-400 font-bold uppercase tracking-wider">
-                        <i className="fa-solid fa-feather-pointed text-purple-500 text-[9px]" />
-                        <span>Writer</span>
-                      </div>
-                      <p className="text-xs font-black text-slate-800 mt-0.5 truncate">{partyWriter}</p>
-                    </div>
-                  ) : null}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="bg-slate-50/80 rounded-xl p-2.5 border border-slate-100">
+                  <div className="flex items-center gap-1 text-[9px] text-slate-400 font-bold uppercase tracking-wider">
+                    <i className="fa-solid fa-user-tie text-indigo-500 text-[9px]" />
+                    <span>Director</span>
+                  </div>
+                  <p className="text-xs font-black text-slate-800 mt-0.5 truncate">
+                    {partyDirector || "Not Specified"}
+                  </p>
                 </div>
-              )}
+                <div className="bg-slate-50/80 rounded-xl p-2.5 border border-slate-100">
+                  <div className="flex items-center gap-1 text-[9px] text-slate-400 font-bold uppercase tracking-wider">
+                    <i className="fa-solid fa-feather-pointed text-purple-500 text-[9px]" />
+                    <span>Writer</span>
+                  </div>
+                  <p className="text-xs font-black text-slate-800 mt-0.5 truncate">
+                    {partyWriter || "Not Specified"}
+                  </p>
+                </div>
+              </div>
 
               {/* Troupe Contact Numbers & Direct Call Action */}
               {partyPhones.length > 0 && (
@@ -526,7 +597,7 @@ export default function EventDetail({ id }) {
                         </div>
                         <div className="min-w-0">
                           <p className="text-[9px] font-bold text-slate-400 uppercase leading-none">
-                            {partyPhones.length > 1 ? `Troupe Contact ${index + 1}` : "Troupe Contact"}
+                            {partyPhones.length > 1 ? `Contact ${index + 1}` : "Contact"}
                           </p>
                           <p className="text-xs font-mono font-bold text-slate-800 truncate mt-0.5">
                             {number}
@@ -559,17 +630,20 @@ export default function EventDetail({ id }) {
             </div>
           )}
 
+          {/* Book Ticket Now / Expired State */}
+          {renderBookTicketCta()}
+
           {/* Location (Committee, Address) - only database data */}
-          {(committee || locationAddress) && (
+          {(locationCommittee || locationAddress) && (
             <div className="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 space-y-2">
               <h3 className="text-sm font-black text-slate-900 font-brand flex items-center gap-2">
                 <i className="fa-solid fa-location-dot text-rose-500" /> Location
               </h3>
               <div className="space-y-2">
-                {committee && (
+                {locationCommittee && (
                   <div>
                     <p className="text-[10px] font-bold text-slate-500 uppercase">Committee</p>
-                    <p className="text-xs font-black text-slate-900">{committee}</p>
+                    <p className="text-xs font-black text-slate-900">{locationCommittee}</p>
                   </div>
                 )}
                 {locationAddress && (
@@ -620,48 +694,6 @@ export default function EventDetail({ id }) {
                 )}
               </div>
             </div>
-          )}
-
-          {/* Book Ticket Now / Expired State */}
-          {expiryInfo.isExpired ? (
-            <div className="space-y-2.5">
-              <div className="w-full bg-slate-100 border-2 border-slate-200 rounded-2xl p-4 text-center space-y-1">
-                <div className="inline-flex items-center gap-1.5 text-rose-600 font-black text-xs uppercase tracking-wide">
-                  <i className="fa-solid fa-ban" />
-                  <span>Booking Closed</span>
-                </div>
-                <p className="text-xs font-black text-slate-800">
-                  This event is expired on date {expiryInfo.formattedDate}
-                </p>
-                <p className="text-[10px] text-slate-500 font-medium">
-                  Seat selection and ticket booking are unavailable for completed shows.
-                </p>
-              </div>
-              <Link
-                href="/events"
-                className="w-full bg-[#12193b] hover:bg-[#1a2350] text-white font-extrabold text-xs py-3 rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-95 transition-transform"
-              >
-                <i className="fa-solid fa-calendar-days text-amber-400" />
-                <span>Explore Upcoming Events</span>
-              </Link>
-            </div>
-          ) : event?.isPartyOnly ? (
-            <a
-              href={`tel:${(partyPhone1 || partyPhones[0] || "").replace(/[^\d+]/g, "")}`}
-              className="btn-book-ticket-glow w-full bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white font-black text-base py-3.5 rounded-2xl shadow-xl active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 cursor-pointer border-0 select-none hover:brightness-110"
-            >
-              <i className="fa-solid fa-phone-volume text-xl" />
-              <span className="tracking-wide uppercase text-sm sm:text-base font-black drop-shadow-sm">Call Troupe for Bookings</span>
-            </a>
-          ) : (
-            <button
-              onClick={handleBookTicketNow}
-              className="btn-book-ticket-glow w-full bg-gradient-to-r from-rose-500 via-pink-600 to-amber-500 text-white font-black text-base py-3.5 rounded-2xl shadow-xl active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 cursor-pointer border-0 select-none hover:brightness-110"
-            >
-              <i className="fa-solid fa-ticket ticket-icon-wiggle text-xl" />
-              <span className="tracking-wide uppercase text-sm sm:text-base font-black drop-shadow-sm">Book Ticket Now</span>
-              <i className="fa-solid fa-angles-right text-xs ml-0.5 animate-pulse" />
-            </button>
           )}
 
           {/* Trailer - only when the database has one */}
@@ -885,6 +917,9 @@ export default function EventDetail({ id }) {
               </div>
             </div>
           )}
+
+          {/* Bottom Book Ticket Now CTA */}
+          {renderBookTicketCta()}
         </div>
 
         {/* Login Required Modal */}
