@@ -8,7 +8,7 @@ import BottomNav from "./components/BottomNav";
 import Header from "./components/Header";
 import BannerImage from "./components/BannerImage";
 import { saveBooking, subscribeBookings } from "../lib/bookings";
-import { subscribeEvents, getEventExpiryInfo, isLogoUrl } from "../lib/events";
+import { subscribeEvents, subscribeAdminActiveEventId, getEventExpiryInfo, isLogoUrl } from "../lib/events";
 import { subscribeBanners } from "../lib/banners";
 import { subscribeTicketTypes } from "../lib/ticketTypes";
 import { subscribeParties, DEFAULT_PARTIES } from "../lib/parties";
@@ -190,6 +190,7 @@ export default function Home() {
   // `bookings.eventId` or the admin panel / gate scanner cannot match it.
   const [featuredEvent, setFeaturedEvent] = useState(null);
   const [allEventsList, setAllEventsList] = useState([]);
+  const [adminActiveEventId, setAdminActiveEventId] = useState("");
   // Tier prices are authored in JATRA BAZAAR ADMIN (`ticketTypes`); the
   // static numbers below are only the fallback when nothing is stored yet.
   const [ticketTypes, setTicketTypes] = useState([]);
@@ -207,21 +208,9 @@ export default function Home() {
       alert(`This event is expired on date ${featuredExpiryInfo.formattedDate}. Ticket booking is closed.`);
       return;
     }
-    const eventId = featuredEvent?.key || featuredEvent?.id || "";
-    const eventName = featuredEvent?.eventTitle || featuredEvent?.name || "Event";
-    const date = featuredEvent?.date || "";
-    const time = featuredEvent?.time || "";
 
-    const params = new URLSearchParams();
-    if (eventId) params.set("eventId", eventId);
-    if (eventName) params.set("event", eventName);
-    if (date) params.set("date", date);
-    if (time) params.set("time", time);
-    params.set("block", "B1");
-
-    // Direct guest navigation: allows viewing all seat rows and auditorium layout freely
-    const seatsUrl = `/seats?${params.toString()}`;
-    router.push(seatsUrl);
+    // Open seating map section with upcoming events list first
+    router.push("/seats?selectEvent=1");
   };
 
   const displayTiers = useMemo(() => {
@@ -411,15 +400,20 @@ export default function Home() {
 
   useEffect(() => {
     try {
+      const unsub = subscribeAdminActiveEventId((id) => {
+        setAdminActiveEventId(id || "");
+      });
+      return () => unsub();
+    } catch {
+      return () => {};
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
       const unsub = subscribeEvents((data) => {
         if (Array.isArray(data)) {
           setAllEventsList(data);
-          if (data.length > 0) {
-            // List is sorted ascending; feature the next bookable show rather
-            // than the oldest (possibly already completed) one.
-            const nextUpcoming = data.find((ev) => !getEventExpiryInfo(ev).isExpired);
-            setFeaturedEvent(nextUpcoming || data[data.length - 1]);
-          }
         }
       });
       return () => unsub();
@@ -427,6 +421,22 @@ export default function Home() {
       return () => {};
     }
   }, []);
+
+  useEffect(() => {
+    if (!allEventsList.length) {
+      setFeaturedEvent(null);
+      return;
+    }
+    const adminPicked = adminActiveEventId
+      ? allEventsList.find(
+          (ev) =>
+            (ev.key === adminActiveEventId || ev.id === adminActiveEventId) &&
+            !getEventExpiryInfo(ev).isExpired
+        )
+      : null;
+    const nextUpcoming = allEventsList.find((ev) => !getEventExpiryInfo(ev).isExpired);
+    setFeaturedEvent(adminPicked || nextUpcoming || null);
+  }, [allEventsList, adminActiveEventId]);
 
   useEffect(() => {
     if (!featuredEvent) return;
@@ -557,12 +567,11 @@ export default function Home() {
                 const perks = getTierPerks(tier);
                 const badge = tier.badgeText || theme.badge;
                 const badgeColor = theme.badgeColor || "bg-red-500";
-                const tierId = String(tier.name || tier.id || "").toLowerCase().replace(/\s+/g, "-");
 
                 return (
                   <div
                     key={tier.id || tier.key || idx}
-                    className="min-w-[130px] flex-1 bg-white rounded-[16px] shadow-lg overflow-hidden flex flex-col transition-all duration-300 hover:-translate-y-1 relative"
+                    className="min-w-[130px] flex-1 bg-white rounded-[16px] shadow-lg overflow-hidden flex flex-col relative"
                   >
                     {badge && (
                       <div className={`absolute top-2 -right-6 ${badgeColor} text-white text-[7px] font-extrabold uppercase py-0.5 px-5 rotate-45 shadow-sm z-30`}>
@@ -601,12 +610,11 @@ export default function Home() {
                     <div className={`h-1 w-full ${theme.barBg}`} />
 
                     <div className="bg-[#242426] p-1.5 flex items-center justify-center">
-                      <button
-                        onClick={(e) => handleBookTicketNow(e, tierId)}
-                        className={`w-20 py-1 px-2 rounded-full ${theme.buttonBg} text-white font-extrabold text-[9px] uppercase tracking-wider font-brand shadow-md active:scale-95 transition-transform hover:brightness-110 whitespace-nowrap cursor-pointer border-0`}
+                      <span
+                        className={`w-20 py-1 px-2 rounded-full ${theme.buttonBg} text-white font-extrabold text-[9px] uppercase tracking-wider font-brand shadow-md text-center whitespace-nowrap select-none pointer-events-none`}
                       >
                         <i className="fa-solid fa-bolt text-[7px] mr-0.5" /> Book Now
-                      </button>
+                      </span>
                     </div>
                   </div>
                 );
@@ -878,8 +886,11 @@ function TodaysShow() {
   useEffect(() => {
     try {
       const unsub = subscribeEvents((data) => {
-        if (data && data.length > 0) {
-          const shows = data.map((ev) => {
+        const activeData = Array.isArray(data)
+          ? data.filter((ev) => !getEventExpiryInfo(ev).isExpired)
+          : [];
+        if (activeData.length > 0) {
+          const shows = activeData.map((ev) => {
             const eventKey = ev.key || ev.id || "";
             const eventTitle = ev.eventTitle || ev.name || "Jatra Show";
             const storyTitle = ev.title && ev.title !== eventTitle ? ev.title : "";
@@ -958,15 +969,15 @@ function TodaysShow() {
                 } catch {}
                 window.location.href = `/event-details?id=${encodeURIComponent(show.key)}`;
               }}
-              className="min-w-[260px] flex-shrink-0 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden active:scale-95 transition-transform cursor-pointer"
+              className="w-[260px] min-w-[260px] flex-shrink-0 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden flex flex-col active:scale-95 transition-transform cursor-pointer"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <BannerImage
                 src={show.banner}
                 alt={show.organizationName || show.name}
-                className="w-full h-32 object-cover"
+                className="w-full h-auto block bg-slate-100"
               />
-              <div className="p-2.5">
+              <div className="p-2.5 flex-1 flex flex-col">
                 <h4 className="text-xs font-black text-slate-900 font-brand truncate">{show.organizationName || show.name}</h4>
                 <div className="flex items-center gap-1.5 text-[10px] text-slate-600 font-semibold mt-1">
                   <i className="fa-solid fa-user-group text-indigo-500 text-[9px] flex-shrink-0" />
@@ -1007,8 +1018,11 @@ function HeroCarousel() {
   useEffect(() => {
     try {
       const unsub = subscribeEvents((data) => {
-        if (data && data.length > 0) {
-          const slides = data
+        const activeData = Array.isArray(data)
+          ? data.filter((ev) => !getEventExpiryInfo(ev).isExpired)
+          : [];
+        if (activeData.length > 0) {
+          const slides = activeData
             .map((ev) => {
               const eventKey = ev.key || ev.id || "";
               const img = ev.banner || (ev.banners && ev.banners[0]) || (!isLogoUrl(ev.poster) ? ev.poster : null) || ev.img || "";
@@ -1025,6 +1039,7 @@ function HeroCarousel() {
             })
             .filter((s) => Boolean(s.img));
           setAllSlides(slides);
+          setIndex(0);
         } else {
           setAllSlides([]);
         }
@@ -1062,8 +1077,9 @@ function HeroCarousel() {
   };
 
   return (
-    <div>
-      <div className="relative w-full h-[200px] overflow-hidden bg-slate-900">
+    <div className="bg-[#f8faff]">
+      <div className="w-full bg-slate-900">
+        <div className="relative w-full max-w-3xl mx-auto aspect-[16/9] overflow-hidden bg-slate-900">
         {singleSlide ? (
           <div
             onClick={() => handleSlideClick(slides[0])}
@@ -1073,33 +1089,34 @@ function HeroCarousel() {
             <BannerImage
               src={slides[0].img}
               alt="Banner"
-              className="w-full h-full object-cover single-banner-motion"
+              className="w-full h-full object-fill block"
             />
           </div>
         ) : (
           <div
-            className="flex transition-transform duration-700 ease-in-out h-full"
+            className="flex h-full transition-transform duration-700 ease-in-out"
             style={{ transform: `translateX(-${index * 100}%)` }}
           >
             {slides.map((slide, i) => (
               <div
                 key={slide.key || i}
                 onClick={() => handleSlideClick(slide)}
-                className="w-full flex-shrink-0 h-full cursor-pointer"
+                className="w-full h-full flex-shrink-0 cursor-pointer"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <BannerImage
                   src={slide.img}
                   alt={`Banner ${i + 1}`}
-                  className="w-full h-full"
+                  className="w-full h-full object-fill block"
                 />
               </div>
             ))}
           </div>
         )}
+        </div>
       </div>
 
-      <div className="flex items-center justify-center gap-2 py-2.5 bg-white">
+      <div className="flex items-center justify-center gap-2 py-2.5">
         {slides.map((_, si) => (
           <button
             key={si}
@@ -1191,9 +1208,7 @@ function EventCarousel() {
           });
 
           const upcoming = processedEvents.filter((ev) => !ev.isExpired);
-          const expired = processedEvents.filter((ev) => ev.isExpired);
-          // With enough live shows, expired ones are dropped from the carousel.
-          setEvents(upcoming.length >= 3 ? upcoming : [...upcoming, ...expired]);
+          setEvents(upcoming);
           setIndex(0);
         } else {
           setEvents([]);

@@ -124,8 +124,8 @@ export default function ShowDetailPage({ params }) {
           <h2 className="text-lg font-black font-brand truncate">Show Details</h2>
         </div>
 
-        <div className="w-full h-[220px] overflow-hidden bg-slate-900">
-          <BannerImage src={banner} alt={event.name} className="w-full h-full object-cover" />
+        <div className="w-full overflow-hidden bg-slate-900">
+          <BannerImage src={banner} alt={event.name} className="w-full h-auto block" />
         </div>
 
         <div className="px-4 py-4 space-y-4">
@@ -257,7 +257,7 @@ export default function ShowDetailPage({ params }) {
                     key={`${img}-${i}`}
                     src={img}
                     alt={`Gallery ${i + 1}`}
-                    className="w-full h-28 rounded-xl object-cover"
+                    className="w-full h-auto rounded-xl block bg-slate-100"
                   />
                 ))}
               </div>

@@ -17,7 +17,7 @@ import {
   isBlockOnline,
   blockDisplayName,
 } from "../../lib/blockCategories";
-import { getPriceForRow } from "../../lib/ticketTypes";
+import { getPriceForRow, subscribeTicketTypes } from "../../lib/ticketTypes";
 import { fetchEvents } from "../../lib/events";
 import { getSavedCustomerProfile } from "../../lib/supabase";
 import LoginRequiredModal from "../components/LoginRequiredModal";
@@ -38,6 +38,7 @@ function SelectSeatsContent() {
   const [seatsByBlock, setSeatsByBlock] = useState({});
   const [loading, setLoading] = useState(true);
   const [blockCats, setBlockCats] = useState([]);
+  const [ticketTypes, setTicketTypes] = useState([]);
   const [eventBanner, setEventBanner] = useState("");
   const [counterNotice, setCounterNotice] = useState("");
   const [seatCollisionNotice, setSeatCollisionNotice] = useState("");
@@ -45,7 +46,8 @@ function SelectSeatsContent() {
 
   const seatGridRef = useRef(null);
 
-  useEffect(() => subscribeBlockCategories(setBlockCats), []);
+  useEffect(() => subscribeBlockCategories((cats) => setBlockCats(cats), eventId), [eventId]);
+  useEffect(() => subscribeTicketTypes(setTicketTypes, eventId), [eventId]);
 
   useEffect(() => {
     if (!eventId) return;
@@ -92,9 +94,9 @@ function SelectSeatsContent() {
         fs?.rowId ||
         String(key).split("-")[1] ||
         String(key).replace(/\d+$/, "");
-      return getPriceForRow(rowId);
+      return getPriceForRow(rowId, ticketTypes);
     },
-    [activeBlock, seatsByBlock]
+    [activeBlock, seatsByBlock, ticketTypes]
   );
 
   const selectedTotal = useMemo(() => {

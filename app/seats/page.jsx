@@ -6,8 +6,9 @@ import { Suspense } from "react";
 import ChairSvg from "../components/ChairSvg";
 import UserSeatGrid from "../components/UserSeatGrid";
 import MovingSpotlights from "../components/MovingSpotlights";
+import BannerImage from "../components/BannerImage";
 import { subscribeSeats, BLOCK_GROUPS, holdSeat, releaseSeatHold, getHoldSessionId } from "../../lib/seats";
-import { fetchEvents, getEventExpiryInfo } from "../../lib/events";
+import { fetchEvents, subscribeEvents, subscribeAdminActiveEventId, getEventExpiryInfo } from "../../lib/events";
 import {
   subscribeBlockCategories,
   isBlockOnline,
@@ -67,12 +68,17 @@ function SeatSelectionContent() {
   const searchParams = useSearchParams();
   const eventIdParam = searchParams.get("eventId") || "";
   const blockParam = searchParams.get("block") || "";
+  const selectEventParam = searchParams.get("selectEvent") === "1";
   const [eventId, setEventId] = useState(eventIdParam);
   const [eventName, setEventName] = useState(searchParams.get("event") || "Event");
   const [currentEventData, setCurrentEventData] = useState(null);
   const [eventOptions, setEventOptions] = useState([]);
+  const [upcomingEvents, setUpcomingEvents] = useState([]);
+  const [showEventList, setShowEventList] = useState(selectEventParam);
+  const [showAllUpcoming, setShowAllUpcoming] = useState(false);
+  const [eventsLoading, setEventsLoading] = useState(true);
   const [selected, setSelected] = useState([]);
-  const [activeBlock, setActiveBlock] = useState(blockParam || "B1");
+  const [activeBlock, setActiveBlock] = useState(blockParam || (selectEventParam ? null : "B1"));
   const [showSeatPanel, setShowSeatPanel] = useState(true);
   const [showBlockSelector, setShowBlockSelector] = useState(true);
   const [clickedFromMap, setClickedFromMap] = useState(!!blockParam);
@@ -84,13 +90,17 @@ function SeatSelectionContent() {
   const [eventReady, setEventReady] = useState(!!eventIdParam);
   const [blockCats, setBlockCats] = useState([]);
   const [ticketTypes, setTicketTypes] = useState([]);
+  const [adminActiveEventId, setAdminActiveEventId] = useState("");
   const [counterNotice, setCounterNotice] = useState("");
   const [seatCollisionNotice, setSeatCollisionNotice] = useState("");
   const [showLoginModal, setShowLoginModal] = useState(false);
   const seatGridRef = useRef(null);
+  const allEventsRef = useRef([]);
+  const prevAdminEventIdRef = useRef(null);
 
-  // Live block-category config from Supabase (source of truth)
-  useEffect(() => subscribeBlockCategories(setBlockCats), []);
+  // Follow the Admin Header's active event selection & per-event block config in real time
+  useEffect(() => subscribeAdminActiveEventId(setAdminActiveEventId), []);
+  useEffect(() => subscribeBlockCategories((cats) => setBlockCats(cats), eventId), [eventId]);
   useEffect(() => subscribeTicketTypes(setTicketTypes, eventId), [eventId]);
 
   const isOnlineBlock = (id) => isBlockOnline(blockCats, id);
@@ -151,9 +161,9 @@ function SeatSelectionContent() {
         fs?.rowId ||
         String(key).split("-")[1] ||
         String(key).replace(/\d+$/, "");
-      return getPriceForRow(rowId);
+      return getPriceForRow(rowId, ticketTypes);
     },
-    [activeBlock, seatsByBlock]
+    [activeBlock, seatsByBlock, ticketTypes]
   );
 
   const selectedTotal = (selected || []).reduce(
@@ -194,20 +204,42 @@ function SeatSelectionContent() {
     return () => unsubscribe();
   }, [eventId]);
 
-  // Auto-select first available block with seats if none is selected
+  // Auto-select first online block with seats if none is selected
   useEffect(() => {
-    if (!activeBlock && Object.keys(seatsByBlock).length > 0) {
-      const firstWithSeats = Object.keys(seatsByBlock).find(
+    if (!activeBlock && blockCats.length > 0 && Object.keys(seatsByBlock).length > 0) {
+      const blocksWithSeats = Object.keys(seatsByBlock).filter(
         (b) => (seatsByBlock[b] || []).length > 0
       );
-      if (firstWithSeats) {
-        setActiveBlock(firstWithSeats);
+      const preferred =
+        (blocksWithSeats.includes("B1") && isOnlineBlock("B1") ? "B1" : null) ||
+        blocksWithSeats.find((b) => isOnlineBlock(b));
+      if (preferred) {
+        setActiveBlock(preferred);
         setShowSeatPanel(true);
         setShowBlockSelector(true);
         setClickedFromMap(true);
       }
     }
-  }, [seatsByBlock, activeBlock]);
+  }, [seatsByBlock, activeBlock, blockCats]);
+
+  // Subscribe to upcoming events in real time for the event picker & switcher
+  useEffect(() => {
+    try {
+      const unsub = subscribeEvents((list) => {
+        if (!Array.isArray(list)) return;
+        allEventsRef.current = list;
+        const activeList = list.filter((e) => e?.key && !getEventExpiryInfo(e).isExpired);
+        setUpcomingEvents(activeList);
+        setEventOptions(
+          activeList.map((e) => ({ id: e.key, name: e.name || e.eventTitle || e.key }))
+        );
+        setEventsLoading(false);
+      });
+      return () => unsub();
+    } catch {
+      return () => {};
+    }
+  }, []);
 
   // Resolve event and event details
   useEffect(() => {
@@ -219,66 +251,129 @@ function SeatSelectionContent() {
       } catch (error) {
         saved = "";
       }
-      const targetId = eventIdParam || eventId || saved;
-      if (saved && !eventId) setEventId(saved);
+      const targetId = eventId || eventIdParam || adminActiveEventId || saved;
 
       try {
         const list = await fetchEvents();
         if (cancelled) return;
-        const opts = list
-          .filter((e) => e?.key)
-          .map((e) => ({ id: e.key, name: e.name || e.eventTitle || e.key }));
+        allEventsRef.current = list;
+        const activeList = list.filter((e) => e?.key && !getEventExpiryInfo(e).isExpired);
+        setUpcomingEvents(activeList);
+        const opts = activeList.map((e) => ({ id: e.key, name: e.name || e.eventTitle || e.key }));
         setEventOptions(opts);
 
-        const matched = list.find((e) => e.key === targetId || e.id === targetId) || list[0];
-        if (matched) {
-          setCurrentEventData(matched);
-          if (!eventId) {
-            setEventId(matched.key || matched.id);
-            setEventName(matched.name || matched.eventTitle || "Event");
-            try {
-              window.localStorage.setItem(EVENT_ID_KEY, matched.key || matched.id);
-            } catch (error) {
-              /* ignore */
+        if (!showEventList) {
+          const matched =
+            list.find((e) => e.key === targetId || e.id === targetId) ||
+            (adminActiveEventId
+              ? activeList.find((e) => e.key === adminActiveEventId || e.id === adminActiveEventId)
+              : null) ||
+            activeList[0] ||
+            list[0];
+          if (matched) {
+            setCurrentEventData(matched);
+            const resolvedId = matched.key || matched.id;
+            if (!eventId) {
+              setEventId(resolvedId);
+              setEventName(matched.name || matched.eventTitle || "Event");
+              try {
+                window.localStorage.setItem(EVENT_ID_KEY, resolvedId);
+              } catch (error) {
+                /* ignore */
+              }
             }
           }
         }
       } catch (error) {
         console.error("Error loading events for seat map:", error);
       } finally {
-        if (!cancelled) setEventReady(true);
+        if (!cancelled) {
+          setEventsLoading(false);
+          setEventReady(true);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [eventIdParam, eventId]);
+  }, [eventIdParam, eventId, adminActiveEventId, showEventList]);
+
+  // Live switch when the Admin Header switches the active event
+  useEffect(() => {
+    const prev = prevAdminEventIdRef.current;
+    prevAdminEventIdRef.current = adminActiveEventId;
+    if (!adminActiveEventId || showEventList) return;
+    const switchedLive = prev !== null && prev !== adminActiveEventId;
+    const needsInitial = !eventIdParam && !eventId;
+    if (!switchedLive && !needsInitial) return;
+
+    (async () => {
+      let list = allEventsRef.current;
+      if (!list || !list.length) {
+        list = await fetchEvents().catch(() => []);
+        allEventsRef.current = list;
+      }
+      const matched = list.find(
+        (e) =>
+          (e.key === adminActiveEventId || e.id === adminActiveEventId) &&
+          !getEventExpiryInfo(e).isExpired
+      );
+      if (!matched) return;
+      const nextId = matched.key || matched.id;
+      if (nextId === eventId) return;
+
+      selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
+      setEventId(nextId);
+      setEventName(matched.name || matched.eventTitle || "Event");
+      setCurrentEventData(matched);
+      setSelected([]);
+      setActiveBlock(null);
+      setBlockTapped(false);
+      setShowBlockSelector(true);
+      setClickedFromMap(false);
+      setSeatsByBlock({});
+      try {
+        window.localStorage.setItem(EVENT_ID_KEY, nextId);
+      } catch {}
+    })();
+  }, [adminActiveEventId, eventIdParam, eventId, showEventList]);
 
   // No event could be resolved → stop the loading state
   useEffect(() => {
     if (eventReady && !eventId) setLoading(false);
   }, [eventReady, eventId]);
 
-  const chooseEvent = (opt) => {
-    selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
-    setEventId(opt.id);
-    setEventName(opt.name);
+  const selectEventForSeating = (matched, fallbackId = "", fallbackName = "Event") => {
+    if (eventId && activeBlock && selected.length > 0) {
+      selected.forEach((k) => releaseSeatHold(eventId, activeBlock, k));
+    }
+    const nextId = matched?.key || matched?.id || fallbackId;
+    const nextName = matched?.name || matched?.eventTitle || fallbackName;
+    setEventId(nextId);
+    setEventName(nextName);
+    if (matched) setCurrentEventData(matched);
     setSelected([]);
     setActiveBlock(null);
     setBlockTapped(false);
-    setShowBlockSelector(false);
+    setShowBlockSelector(true);
     setClickedFromMap(false);
     setSeatsByBlock({});
+    setShowEventList(false);
     try {
-      window.localStorage.setItem(EVENT_ID_KEY, opt.id);
+      window.localStorage.setItem(EVENT_ID_KEY, nextId);
     } catch (error) {
       /* ignore */
     }
     window.history.replaceState(
       null,
       "",
-      `/seats?event=${encodeURIComponent(opt.name)}&eventId=${opt.id}`
+      `/seats?event=${encodeURIComponent(nextName)}&eventId=${encodeURIComponent(nextId)}`
     );
+  };
+
+  const chooseEvent = (opt) => {
+    const matched = allEventsRef.current.find((e) => e.key === opt.id || e.id === opt.id) || null;
+    selectEventForSeating(matched, opt.id, opt.name);
   };
 
   const toggleSeat = useCallback((key, seatObj, isCollision = false) => {
@@ -363,7 +458,7 @@ function SeatSelectionContent() {
   // Persist the in-progress hold so navigating back to this page restores the
   // selection (seats stay reserved for this session until paid or expired).
   useEffect(() => {
-    if (!eventReady || !eventId) return;
+    if (!eventReady || !eventId || showEventList) return;
     try {
       if (selected.length && activeBlock) {
         window.sessionStorage.setItem(
@@ -379,7 +474,7 @@ function SeatSelectionContent() {
   }, [selected, activeBlock, eventId, eventReady]);
 
   useEffect(() => {
-    if (!eventReady || !eventId) return;
+    if (!eventReady || !eventId || showEventList) return;
     try {
       const raw = window.sessionStorage.getItem(HOLD_KEY);
       if (!raw) return;
@@ -497,7 +592,7 @@ function SeatSelectionContent() {
     }
   );
 
-  if (expiryInfo.isExpired) {
+  if (!showEventList && expiryInfo.isExpired) {
     return (
       <div className="min-h-screen bg-[#f8faff] flex flex-col items-center justify-center p-6 text-center text-slate-800">
         <div className="w-16 h-16 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 text-3xl mb-4 shadow-xs">
@@ -554,7 +649,13 @@ function SeatSelectionContent() {
       `}</style>
       <div className="bg-[#f8faff] min-h-screen relative pb-28 shadow-2xl flex flex-col overflow-hidden">
         <button
-          onClick={() => router.back()}
+          onClick={() => {
+            if (selectEventParam && !showEventList) {
+              setShowEventList(true);
+              return;
+            }
+            router.back();
+          }}
           aria-label="Go back"
           className="absolute top-4 left-4 z-50 w-10 h-10 flex items-center justify-center rounded-xl bg-white text-slate-700 shadow-md border border-slate-200 text-sm active:scale-95 transition-transform"
         >
@@ -562,8 +663,150 @@ function SeatSelectionContent() {
         </button>
 
         <div className="flex-1 p-4 space-y-4">
+          {showEventList ? (
+            <div className="space-y-3 pt-1">
+              <div className="pl-12 pr-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-black text-slate-900 font-brand leading-tight">
+                      Upcoming Events
+                    </h2>
+                    <p className="text-xs text-slate-500 font-medium">
+                      Select an event to view details &amp; open its seating map
+                    </p>
+                  </div>
+                  {upcomingEvents.length > 0 && (
+                    <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black px-2.5 py-1 rounded-full whitespace-nowrap">
+                      {Math.min(upcomingEvents.length, showAllUpcoming ? upcomingEvents.length : 5)} of {upcomingEvents.length} Shows
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {eventsLoading && upcomingEvents.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
+                  <div className="w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-3" />
+                  <p className="text-xs font-bold text-slate-600">Loading upcoming events...</p>
+                </div>
+              ) : upcomingEvents.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-xs space-y-2">
+                  <i className="fa-regular fa-calendar-xmark text-3xl text-slate-400" />
+                  <h3 className="text-sm font-black text-slate-900 font-brand">No Upcoming Events</h3>
+                  <p className="text-xs text-slate-500 font-medium">
+                    All scheduled shows have ended or none are published yet.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => router.push("/events")}
+                    className="mt-2 bg-[#12193b] text-white text-xs font-extrabold px-4 py-2 rounded-xl"
+                  >
+                    Browse All Events
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3 pt-1">
+                  {(showAllUpcoming ? upcomingEvents : upcomingEvents.slice(0, 5)).map((ev, idx) => {
+                    const displayTitle = ev.organizationName || ev.name || ev.eventTitle || "Jatra Show";
+                    const storyLine = ev.title && ev.title !== displayTitle ? ev.title : "";
+                    const evLocation = ev.committeeLocation || ev.location || ev.venue || "Mayurbhanj, Odisha";
+                    const evEntry = ev.entryTime || ev.entry_time || "9:00 PM";
+                    const evStart = ev.startTime || ev.start_time || ev.time || "11:00 PM";
+
+                    return (
+                      <div
+                        key={ev.key || ev.id || idx}
+                        onClick={() => selectEventForSeating(ev)}
+                        className="bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:border-indigo-400 hover:shadow-md overflow-hidden cursor-pointer active:scale-[0.99] transition-all"
+                      >
+                        <div className="relative w-full aspect-[16/9] max-h-44 bg-slate-900 overflow-hidden">
+                          <BannerImage
+                            src={ev.banner}
+                            alt={displayTitle}
+                            className="w-full h-full object-fill block"
+                          />
+                          <div className="absolute top-2.5 right-2.5 flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full blink-live shadow-sm">
+                            <span className="w-1.5 h-1.5 rounded-full bg-current animate-ping" />
+                            <span>Live Booking</span>
+                          </div>
+                        </div>
+
+                        <div className="p-3.5 flex items-center gap-3">
+                          <div className="flex-shrink-0 w-16 bg-rose-50 border border-rose-200 rounded-xl overflow-hidden text-center shadow-xs">
+                            <div className="bg-rose-600 text-white font-extrabold text-[10px] py-0.5 uppercase tracking-wider">
+                              {ev.month}
+                            </div>
+                            <div className="text-xl font-black text-slate-900 leading-none py-1">
+                              {ev.day}
+                            </div>
+                            <div className="text-[10px] font-bold text-slate-600 pb-1">
+                              {ev.year}
+                            </div>
+                          </div>
+
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <h3 className="text-sm font-black text-slate-900 font-brand truncate">
+                              {displayTitle}
+                            </h3>
+                            {storyLine && (
+                              <p className="text-[11px] font-bold text-rose-600 truncate">
+                                <i className="fa-solid fa-masks-theater text-[10px] mr-1" />
+                                {storyLine}
+                              </p>
+                            )}
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-700 font-semibold">
+                              <i className="fa-solid fa-user-group text-indigo-500 text-[10px] flex-shrink-0" />
+                              <span className="truncate">{ev.partyName || "Party TBD"}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-600 font-semibold">
+                              <i className="fa-solid fa-location-dot text-rose-500 text-[10px] flex-shrink-0" />
+                              <span className="truncate">{evLocation}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <span className="text-[10px] font-bold text-indigo-900 flex items-center gap-1 truncate">
+                                <i className="fa-regular fa-clock text-indigo-600 text-[10px]" />
+                                Entry {evEntry} • Start {evStart}
+                              </span>
+                              <span className="bg-gradient-to-r from-rose-500 to-pink-600 text-white text-[10px] font-extrabold px-2.5 py-1 rounded-lg whitespace-nowrap flex items-center gap-1 shadow-xs">
+                                Select <i className="fa-solid fa-arrow-right text-[9px]" />
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {upcomingEvents.length > 5 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllUpcoming((prev) => !prev)}
+                      className="w-full py-2.5 rounded-xl bg-white border border-slate-200 text-indigo-700 font-extrabold text-xs shadow-xs hover:bg-indigo-50 transition-colors"
+                    >
+                      {showAllUpcoming
+                        ? "Show Fewer Events"
+                        : `View All ${upcomingEvents.length} Upcoming Events`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+          <>
           {/* Block Selection Map */}
           <div className="w-full bg-transparent p-0 space-y-2">
+            <div className="flex items-center justify-end gap-2 pl-12 mb-1 min-h-[36px]">
+              {upcomingEvents.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowEventList(true)}
+                  className="text-[11px] font-extrabold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-colors active:scale-95"
+                >
+                  <i className="fa-solid fa-calendar-days text-[10px]" />
+                  <span>Change Event ({upcomingEvents.length})</span>
+                </button>
+              )}
+            </div>
+
             {eventOptions.length > 1 && (
               <div className="flex flex-wrap justify-center gap-2 mb-3">
                 {eventOptions.map((opt) => (
@@ -588,18 +831,60 @@ function SeatSelectionContent() {
             <p className="text-center text-slate-500 text-xs mb-3">
               Click on any block (especially <span className="text-emerald-600 font-semibold">Block B1</span>) to view and book seats
             </p>
-            {!blockTapped && currentEventData?.banner && (
-              <div className="w-full rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-slate-100 mb-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={currentEventData.banner}
-                  alt={eventName}
-                  className="w-full h-auto object-contain max-h-64"
-                  decoding="async"
-                  onError={(e) => {
-                    e.currentTarget.parentElement.style.display = "none";
-                  }}
-                />
+            {currentEventData && (
+              <div className="w-full rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-white mb-3">
+                {!blockTapped && currentEventData.banner && (
+                  <div className="w-full bg-slate-100">
+                    <BannerImage
+                      src={currentEventData.banner}
+                      alt={eventName}
+                      className="w-full h-auto object-contain max-h-64 block mx-auto"
+                    />
+                  </div>
+                )}
+                <div className="p-3 flex items-center gap-3">
+                  <div className="flex-shrink-0 w-14 bg-rose-50 border border-rose-200 rounded-xl overflow-hidden text-center">
+                    <div className="bg-rose-600 text-white font-extrabold text-[9px] py-0.5 uppercase tracking-wider">
+                      {currentEventData.month}
+                    </div>
+                    <div className="text-lg font-black text-slate-900 leading-none py-1">
+                      {currentEventData.day}
+                    </div>
+                    <div className="text-[9px] font-bold text-slate-600 pb-1">
+                      {currentEventData.year}
+                    </div>
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-0.5">
+                    <h3 className="text-sm font-black text-slate-900 font-brand truncate">
+                      {currentEventData.organizationName || currentEventData.name || eventName}
+                    </h3>
+                    {currentEventData.title &&
+                      currentEventData.title !== (currentEventData.organizationName || currentEventData.name) && (
+                        <p className="text-[11px] font-bold text-rose-600 truncate">
+                          <i className="fa-solid fa-masks-theater text-[10px] mr-1" />
+                          {currentEventData.title}
+                        </p>
+                      )}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-700 font-semibold">
+                      {currentEventData.partyName && (
+                        <span className="flex items-center gap-1 truncate">
+                          <i className="fa-solid fa-user-group text-indigo-500 text-[10px]" />
+                          {currentEventData.partyName}
+                        </span>
+                      )}
+                      {(currentEventData.committeeLocation || currentEventData.location || currentEventData.venue) && (
+                        <span className="flex items-center gap-1 truncate">
+                          <i className="fa-solid fa-location-dot text-rose-500 text-[10px]" />
+                          {currentEventData.committeeLocation || currentEventData.location || currentEventData.venue}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] font-bold text-indigo-900 flex items-center gap-1">
+                      <i className="fa-regular fa-clock text-indigo-600 text-[10px]" />
+                      Entry {currentEventData.entryTime || "9:00 PM"} • Start {currentEventData.startTime || currentEventData.time || "11:00 PM"}
+                    </p>
+                  </div>
+                </div>
               </div>
             )}
             <div className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 mb-2.5 flex items-center justify-around text-xs font-bold text-slate-200 shadow-sm">
@@ -937,10 +1222,12 @@ function SeatSelectionContent() {
           <p className="text-center text-[11px] text-slate-400 font-medium">
             Tap a seat to select. Block: <span className="font-black text-amber-600">{activeBlock || "-"}</span> • Selected: <span className="font-black text-amber-600">{selected.length}</span>
           </p>
+          </>
+          )}
         </div>
 
         {/* Bottom Summary + CTA - only after a seat is selected */}
-        {activeBlock && selected.length > 0 && (
+        {!showEventList && activeBlock && selected.length > 0 && (
         <div className="fixed bottom-0 left-0 right-0 mx-auto max-w-2xl p-4 bg-white border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] space-y-2.5">
           {/* Calculation Bar */}
           <div className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">

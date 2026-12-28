@@ -49,12 +49,13 @@ function EventsContent() {
       const evParty = String(ev.partyName || ev.party_name || ev.name || ev.eventTitle || "").toUpperCase();
       if (!evParty.includes(pUpper) && !pUpper.includes(evParty)) return false;
     }
+    const isExpired = getEventExpiryInfo(ev).isExpired;
     const evDate = getEventDate(ev);
     evDate.setHours(0, 0, 0, 0);
-    if (tab === "today") return evDate.getTime() === today.getTime();
-    if (tab === "upcoming") return evDate >= tomorrow;
-    if (tab === "past") return evDate < today;
-    return true;
+    if (tab === "today") return !isExpired && evDate.getTime() === today.getTime();
+    if (tab === "upcoming") return !isExpired && evDate >= tomorrow;
+    if (tab === "past") return evDate < today || isExpired;
+    return !isExpired;
   });
 
   // `normalizeEvent()` (lib/events.js) guarantees a numeric day even when the
@@ -154,15 +155,15 @@ function EventsContent() {
                       } catch {}
                       window.location.href = `/event-details?id=${encodeURIComponent(ev.key)}`;
                     }}
-                    className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden active:scale-95 transition-transform cursor-pointer"
+                    className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden flex flex-col active:scale-95 transition-transform cursor-pointer"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <BannerImage
                       src={ev.banner || ev.img || "https://ik.imagekit.io/kherwalbazaar/MANDAWA/JARPA%202026.jpg?updatedAt=1789577829940"}
                       alt={committeeName}
-                      className="w-full h-28 object-cover bg-slate-100"
+                      className="w-full h-auto block bg-slate-100"
                     />
-                    <div className="p-2.5">
+                    <div className="p-2.5 flex-1 flex flex-col">
                       <h4 className="text-xs font-black text-slate-900 font-brand truncate">{committeeName}</h4>
                       <div className="flex items-center gap-1 text-[10px] text-slate-600 font-semibold mt-1">
                         <i className="fa-solid fa-user-group text-indigo-500 text-[8px] flex-shrink-0" />
@@ -186,19 +187,7 @@ function EventsContent() {
                           </span>
                         )}
                       </div>
-                      {expiryInfo.isExpired && (
-                        <div className="mt-1.5 bg-rose-50 border border-rose-200 text-rose-700 px-1.5 py-1 rounded text-[8.5px] font-black flex items-center gap-1">
-                          <i className="fa-solid fa-clock-rotate-left text-[8px] text-rose-500 shrink-0" />
-                          <span className="truncate">This event is expired on date {expiryInfo.formattedDate}</span>
-                        </div>
-                      )}
-
-                      {expiryInfo.isExpired ? (
-                        <div className="mt-2 w-full bg-slate-100 border border-slate-200 text-slate-500 font-black text-[9.5px] py-1.5 rounded-lg flex items-center justify-center gap-1">
-                          <i className="fa-solid fa-ban text-[8px] text-rose-500" />
-                          <span>Expired • Details</span>
-                        </div>
-                      ) : (
+                      {!expiryInfo.isExpired && (
                         <div className="mt-2.5 w-full bg-gradient-to-r from-rose-500 to-pink-600 text-white font-extrabold text-[10px] py-1.5 rounded-lg shadow-sm active:scale-95 transition-transform flex items-center justify-center gap-1">
                           <i className="fa-solid fa-ticket -rotate-12 text-[9px]" />
                           View Details

@@ -317,7 +317,9 @@ export default function EventDetail({ id }) {
     toLoadableUrl(event?.poster)
   );
   const sameYearEvents = allEvents.filter(
-    (item) => String(item?.year || "") === String(event?.year || "")
+    (item) =>
+      String(item?.year || "") === String(event?.year || "") &&
+      !getEventExpiryInfo(item).isExpired
   );
   const bannerCandidates = [
     event?.banner,
@@ -746,13 +748,13 @@ export default function EventDetail({ id }) {
               </h3>
               <div className="grid grid-cols-2 gap-3">
                 {displayBanners.map((img, i) => (
-                  <div key={i} className="bg-white rounded-xl overflow-hidden shadow-sm aspect-video">
+                  <div key={i} className="bg-white rounded-xl overflow-hidden shadow-sm">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={img}
                       alt={`Banner ${i + 1}`}
                       decoding="async"
-                      className="w-full h-full object-cover"
+                      className="w-full h-auto block"
                       onError={(e) => {
                         const tile = e.currentTarget.parentElement;
                         if (tile) tile.style.display = "none";

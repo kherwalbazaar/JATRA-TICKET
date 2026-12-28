@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import BottomNav from "../../components/BottomNav";
 import { findParty, subscribeParties, DEFAULT_PARTIES } from "../../../lib/parties";
-import { subscribeEvents, isLogoUrl } from "../../../lib/events";
+import { subscribeEvents, isLogoUrl, getEventExpiryInfo } from "../../../lib/events";
 import { subscribePartyBookings, bookingsForParty, normalizeBookingDay } from "../../../lib/partyBookings";
 import { splitPhoneNumbers } from "../../../lib/phoneNumbers";
 import { copyTextToClipboard } from "../../../lib/clipboard";
@@ -141,6 +141,11 @@ export default function PartyDetail({ id }) {
       );
     });
   }, [party, allEvents]);
+
+  const activePartyShows = useMemo(
+    () => partyShows.filter((ev) => !getEventExpiryInfo(ev).isExpired),
+    [partyShows]
+  );
 
   // Booking calendar: real month grid of this troupe's show dates
   const now = new Date();
@@ -742,13 +747,13 @@ export default function PartyDetail({ id }) {
                 Shows by {pName}
               </h3>
               <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-100">
-                {partyShows.length} Available
+                {activePartyShows.length} Available
               </span>
             </div>
 
-            {partyShows.length > 0 ? (
+            {activePartyShows.length > 0 ? (
               <div className="space-y-3 pt-1">
-                {partyShows.map((show) => {
+                {activePartyShows.map((show) => {
                   const showTitle = show.name || show.eventTitle || pName;
                   const showPoster = show.banner || (show.banners && show.banners[0]) || (!isLogoUrl(show.poster) ? show.poster : null) || show.img || partyLogoUrl;
                   const showVenue = show.committeeLocation || show.location || show.venue || pLocation;

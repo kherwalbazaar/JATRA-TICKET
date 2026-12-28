@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin, serverBroadcastSeatChange } from "@/lib/server/supabaseAdmin";
+import { getBlockChannelForEvent } from "@/lib/server/blockChannel";
 import {
   isGatewayConfigured,
   isTestModeAllowed,
@@ -38,11 +39,7 @@ export async function POST(request) {
 
     // Counter-only blocks never enter an online payment reservation
     if (block) {
-      const { data: cat } = await supabaseAdmin
-        .from("block_categories")
-        .select("online")
-        .eq("id", block)
-        .maybeSingle();
+      const { data: cat } = await getBlockChannelForEvent(supabaseAdmin, block, eventId);
       if (cat && cat.online === false) {
         return NextResponse.json(
           {

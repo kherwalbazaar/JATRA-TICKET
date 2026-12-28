@@ -98,7 +98,7 @@ export default function TodaysShowPage() {
   }, []);
 
   const shows = liveShows.length > 0 ? liveShows : fallbackShows;
-  const filteredShows = shows.filter((s) => s.type === tab);
+  const filteredShows = shows.filter((s) => !getEventExpiryInfo(s).isExpired && s.type === tab);
 
   return (
     <div className="bg-slate-900 min-h-screen text-slate-800 antialiased selection:bg-rose-500 selection:text-white">
@@ -159,14 +159,14 @@ export default function TodaysShowPage() {
             {filteredShows.map((show) => {
               const expiryInfo = getEventExpiryInfo(show);
               return (
-                <Link key={show.key} href={`/todays-show/${show.key}`} className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden active:scale-95 transition-transform">
+                <Link key={show.key} href={`/todays-show/${show.key}`} className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden flex flex-col active:scale-95 transition-transform">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <BannerImage
                     src={show.banner}
                     alt={show.name}
-                    className="w-full h-28 object-cover"
+                    className="w-full h-auto block bg-slate-100"
                   />
-                  <div className="p-2">
+                  <div className="p-2 flex-1 flex flex-col">
                     <h4 className="text-[10px] font-black text-slate-900 font-brand truncate leading-tight">{show.name}</h4>
                     <div className="flex items-center gap-1 text-[9px] text-slate-600 font-semibold mt-0.5">
                       <i className="fa-solid fa-users text-indigo-500 text-[7px]" />

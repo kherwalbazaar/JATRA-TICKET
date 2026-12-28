@@ -1,21 +1,19 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { getBlockChannelForEvent } from "@/lib/server/blockChannel";
 
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const block = String(searchParams.get("block") || "").trim().toUpperCase();
+    const eventId = String(searchParams.get("eventId") || "").trim();
     const mode = String(searchParams.get("mode") || "online").toLowerCase();
 
     if (!block) {
       return NextResponse.json({ success: false, error: "Missing block parameter" }, { status: 400 });
     }
 
-    const { data, error } = await supabase
-      .from("block_categories")
-      .select("id, name, online, counter, enabled")
-      .eq("id", block)
-      .maybeSingle();
+    const { data, error } = await getBlockChannelForEvent(supabase, block, eventId);
 
     if (error) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -62,17 +60,14 @@ export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
     const block = String(body.block || "").trim().toUpperCase();
+    const eventId = String(body.eventId || "").trim();
     const mode = String(body.mode || "online").toLowerCase();
 
     if (!block) {
       return NextResponse.json({ success: false, error: "Missing block in request body" }, { status: 400 });
     }
 
-    const { data, error } = await supabase
-      .from("block_categories")
-      .select("id, name, online, counter, enabled")
-      .eq("id", block)
-      .maybeSingle();
+    const { data, error } = await getBlockChannelForEvent(supabase, block, eventId);
 
     if (error) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });

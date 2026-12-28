@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin, serverBroadcastSeatChange } from "@/lib/server/supabaseAdmin";
+import { getBlockChannelForEvent } from "@/lib/server/blockChannel";
 import { calculateCustomerCharges } from "@/lib/pricing";
 import { resolveBookingParameters } from "@/lib/paymentMethods";
 import {
@@ -130,13 +131,9 @@ export async function POST(request) {
 
     const cleanBlock = String(block || "").trim().toUpperCase();
 
-    // 1. Verify block is online in block_categories
+    // 1. Verify block is online for this event (per-event settings or block_categories fallback)
     if (cleanBlock) {
-      const { data: catData } = await supabaseAdmin
-        .from("block_categories")
-        .select("online")
-        .eq("id", cleanBlock)
-        .maybeSingle();
+      const { data: catData } = await getBlockChannelForEvent(supabaseAdmin, cleanBlock, eventId);
 
       if (catData && catData.online === false) {
         return NextResponse.json(
