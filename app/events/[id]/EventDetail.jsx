@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import BottomNav from "../../components/BottomNav";
-import { subscribeEvents, fetchEvents, getEventExpiryInfo, isLogoUrl } from "../../../lib/events";
+import { fetchEvents, getEventExpiryInfo, isLogoUrl } from "../../../lib/events";
 import { getImageSource } from "../../components/BannerImage";
 import { getSavedCustomerProfile } from "../../../lib/supabase";
 import LoginRequiredModal from "../../components/LoginRequiredModal";
@@ -75,7 +75,6 @@ const toYouTubeEmbedUrl = (value) => {
 export default function EventDetail({ id }) {
   const [showAllTerms, setShowAllTerms] = useState(false);
   const [event, setEvent] = useState(null);
-  const [allEvents, setAllEvents] = useState([]);
   const [partiesList, setPartiesList] = useState([]);
   const [fetching, setFetching] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -95,7 +94,6 @@ export default function EventDetail({ id }) {
     setFetching(true);
     setLoadError("");
     setEvent(null);
-    setAllEvents([]);
 
     // 1. Instantly read the event pre-saved by the list page or match party
     const cachedEvent = typeof window !== "undefined" ? sessionStorage.getItem(`event_${id}`) : null;
@@ -141,7 +139,6 @@ export default function EventDetail({ id }) {
         const data = await fetchEvents();
         if (cancelled) return;
         const list = Array.isArray(data) ? data : [];
-        setAllEvents(list);
         const cleanId = String(id).trim();
         let matched = list.find(
           (item) =>
@@ -342,12 +339,7 @@ export default function EventDetail({ id }) {
     toLoadableUrl(event?.partyLogo),
     toLoadableUrl(event?.poster)
   );
-  const sameYearEvents = allEvents.filter(
-    (item) =>
-      String(item?.year || "") === String(event?.year || "") &&
-      !getEventExpiryInfo(item).isExpired
-  );
-  const bannerCandidates = [
+  const ownBannerCandidates = [
     event?.banner,
     event?.bannerUrl,
     event?.bannerImg,
@@ -355,18 +347,23 @@ export default function EventDetail({ id }) {
     ...asArray(event?.banners),
     ...asArray(event?.additionalBanners),
     ...asArray(event?.additional_banners),
-    partyInfo?.banner,
     (!isLogoUrl(event?.poster) ? event?.poster : null),
     event?.img,
-    ...sameYearEvents.flatMap((item) => [item?.banner, ...asArray(item?.banners)]),
   ];
-  const displayBanners = [
+  const ownBanners = [
     ...new Set(
-      bannerCandidates
+      ownBannerCandidates
         .map(toLoadableUrl)
         .filter((url) => Boolean(url) && !isLogoUrl(url))
     ),
   ];
+  const fallbackPartyBanner = toLoadableUrl(partyInfo?.banner);
+  const displayBanners =
+    ownBanners.length > 0
+      ? ownBanners
+      : fallbackPartyBanner && !isLogoUrl(fallbackPartyBanner)
+        ? [fallbackPartyBanner]
+        : [];
   const topBanner = displayBanners[0] || toLoadableUrl(event?.banner) || null;
 
   const formatDate = (month, day, year) => {
@@ -778,7 +775,7 @@ export default function EventDetail({ id }) {
               <h3 className="text-sm font-black text-slate-900 font-brand mb-3 flex items-center gap-2">
                 <i className="fa-solid fa-images text-cyan-500" /> Banner ({event?.year || "2026"})
               </h3>
-              <div className="grid grid-cols-2 gap-3">
+              <div className={`grid gap-3 ${displayBanners.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>
                 {displayBanners.map((img, i) => (
                   <div key={i} className="bg-white rounded-xl overflow-hidden shadow-sm">
                     {/* eslint-disable-next-line @next/next/no-img-element */}

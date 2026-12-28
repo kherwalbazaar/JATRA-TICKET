@@ -195,6 +195,7 @@ export default function Home() {
   // static numbers below are only the fallback when nothing is stored yet.
   const [ticketTypes, setTicketTypes] = useState([]);
   const [countdown, setCountdown] = useState({ d: "00", h: "00", m: "00", s: "00" });
+  const [slidingEvent, setSlidingEvent] = useState(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginTargetUrl, setLoginTargetUrl] = useState("");
 
@@ -438,8 +439,13 @@ export default function Home() {
     setFeaturedEvent(adminPicked || nextUpcoming || null);
   }, [allEventsList, adminActiveEventId]);
 
+  const countdownEvent = slidingEvent || featuredEvent;
+
   useEffect(() => {
-    if (!featuredEvent) return;
+    if (!countdownEvent) {
+      setCountdown({ d: "00", h: "00", m: "00", s: "00" });
+      return;
+    }
 
     const MONTH_MAP = {
       JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5,
@@ -447,28 +453,33 @@ export default function Home() {
     };
 
     const buildTarget = () => {
-      const pad = (n) => String(n).padStart(2, "0");
       let y, m, d;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(String(featuredEvent.date || ""))) {
-        const parts = String(featuredEvent.date).split("-");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(countdownEvent.date || ""))) {
+        const parts = String(countdownEvent.date).split("-");
         y = Number(parts[0]);
         m = Number(parts[1]) - 1;
         d = Number(parts[2]);
       } else {
-        y = Number(featuredEvent.year) || new Date().getFullYear();
-        m = MONTH_MAP[String(featuredEvent.month || "").toUpperCase()] ?? 9;
-        d = Number(featuredEvent.day) || 1;
+        y = Number(countdownEvent.year) || new Date().getFullYear();
+        m = MONTH_MAP[String(countdownEvent.month || "").toUpperCase().slice(0, 3)] ?? 9;
+        d = Number(countdownEvent.day || countdownEvent.dayOfMonth) || 1;
       }
 
       const timeStr = String(
-        featuredEvent.startTime || featuredEvent.start_time || featuredEvent.time || "11:00 PM",
+        countdownEvent.startTime || countdownEvent.start_time || countdownEvent.time || "11:00 PM",
       );
-      const timeMatch = timeStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+      const timeMatch = timeStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
       let hours = 23;
       let minutes = 0;
       if (timeMatch) {
-        hours = Number(timeMatch[1]) % 12;
-        if (/pm/i.test(timeMatch[3])) hours += 12;
+        const rawH = Number(timeMatch[1]);
+        const ampm = timeMatch[3];
+        if (ampm) {
+          hours = rawH % 12;
+          if (/pm/i.test(ampm)) hours += 12;
+        } else {
+          hours = rawH;
+        }
         minutes = Number(timeMatch[2]);
       }
       return new Date(y, m, d, hours, minutes, 0, 0);
@@ -488,7 +499,7 @@ export default function Home() {
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [featuredEvent]);
+  }, [countdownEvent]);
 
   return (
     <div className="bg-slate-900 min-h-screen text-slate-800 antialiased selection:bg-rose-500 selection:text-white">
@@ -514,7 +525,7 @@ export default function Home() {
           {/* ==============================================
             3. EVENT SCHEDULE & LOCATION CARDS (SLIDER)
           ============================================== */}
-          <EventCarousel />
+          <EventCarousel onActiveEventChange={setSlidingEvent} />
 
           {/* ==============================================
             4. COUNTDOWN TIMER COMPONENT
@@ -1165,7 +1176,7 @@ function HeroCarousel() {
   );
 }
 
-function EventCarousel() {
+function EventCarousel({ onActiveEventChange }) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [index, setIndex] = useState(0);
@@ -1209,7 +1220,7 @@ function EventCarousel() {
 
           const upcoming = processedEvents.filter((ev) => !ev.isExpired);
           setEvents(upcoming);
-          setIndex(0);
+          setIndex((prev) => (prev < upcoming.length ? prev : 0));
         } else {
           setEvents([]);
         }
@@ -1223,6 +1234,12 @@ function EventCarousel() {
       return () => {};
     }
   }, []);
+
+  useEffect(() => {
+    if (typeof onActiveEventChange === "function") {
+      onActiveEventChange(events[index] || null);
+    }
+  }, [events, index, onActiveEventChange]);
 
   useEffect(() => {
     if (events.length <= 1) return;
