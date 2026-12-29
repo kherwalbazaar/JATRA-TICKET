@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Header from "../components/Header";
 import BannerImage from "../components/BannerImage";
+import PlayDateCard from "../components/PlayDateCard";
 import { subscribeEvents, getEventExpiryInfo } from "../../lib/events";
 
 const TABS = [
@@ -160,12 +161,15 @@ export default function TodaysShowPage() {
               const expiryInfo = getEventExpiryInfo(show);
               return (
                 <Link key={show.key} href={`/todays-show/${show.key}`} className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden flex flex-col active:scale-95 transition-transform">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <BannerImage
-                    src={show.banner}
-                    alt={show.name}
-                    className="w-full h-auto block bg-slate-100"
-                  />
+                  <div className="relative w-full bg-slate-100">
+                    <PlayDateCard month={show.month} day={show.day || show.dayOfMonth} size="sm" />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <BannerImage
+                      src={show.banner}
+                      alt={show.name}
+                      className="w-full h-auto block bg-slate-100"
+                    />
+                  </div>
                   <div className="p-2 flex-1 flex flex-col">
                     <h4 className="text-[10px] font-black text-slate-900 font-brand truncate leading-tight">{show.name}</h4>
                     <div className="flex items-center gap-1 text-[9px] text-slate-600 font-semibold mt-0.5">

@@ -7,9 +7,12 @@ import BookTicketsModal from "./components/BookTicketsModal";
 import BottomNav from "./components/BottomNav";
 import Header from "./components/Header";
 import BannerImage from "./components/BannerImage";
+import PlayDateCard from "./components/PlayDateCard";
 import { saveBooking, subscribeBookings } from "../lib/bookings";
 import { subscribeEvents, subscribeAdminActiveEventId, getEventExpiryInfo, isLogoUrl } from "../lib/events";
 import { subscribeBanners } from "../lib/banners";
+import { subscribeNoticeBar, DEFAULT_NOTICE_BAR_CONFIG } from "../lib/notices";
+import { subscribeEventBookingMode } from "../lib/blockCategories";
 import { subscribeTicketTypes } from "../lib/ticketTypes";
 import { subscribeParties, DEFAULT_PARTIES } from "../lib/parties";
 import { getSavedCustomerProfile } from "../lib/supabase";
@@ -196,6 +199,7 @@ export default function Home() {
   const [ticketTypes, setTicketTypes] = useState([]);
   const [countdown, setCountdown] = useState({ d: "00", h: "00", m: "00", s: "00" });
   const [slidingEvent, setSlidingEvent] = useState(null);
+  const [countdownBookingMode, setCountdownBookingMode] = useState(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginTargetUrl, setLoginTargetUrl] = useState("");
 
@@ -393,11 +397,18 @@ export default function Home() {
       };
     }
 
+    if (countdownBookingMode && !countdownBookingMode.hasOnline) {
+      return {
+        highlight: "Counter Booking",
+        suffix: "at venue box office",
+      };
+    }
+
     return {
       highlight: "Live booking",
       suffix: "open right now",
     };
-  }, [eventBookings, realTicketsSold]);
+  }, [eventBookings, realTicketsSold, countdownBookingMode]);
 
   useEffect(() => {
     try {
@@ -440,6 +451,17 @@ export default function Home() {
   }, [allEventsList, adminActiveEventId]);
 
   const countdownEvent = slidingEvent || featuredEvent;
+
+  useEffect(() => {
+    const id = countdownEvent?.key || countdownEvent?.id || "";
+    if (!id) {
+      setCountdownBookingMode(null);
+      return () => {};
+    }
+    return subscribeEventBookingMode(id, (mode) => {
+      setCountdownBookingMode(mode);
+    });
+  }, [countdownEvent?.key, countdownEvent?.id]);
 
   useEffect(() => {
     if (!countdownEvent) {
@@ -514,6 +536,11 @@ export default function Home() {
             2. HERO BANNER (AUTO SLIDER) - Full width, no padding
         ============================================== */}
         <HeroCarousel />
+
+        {/* ==============================================
+            2.5. NOTICE BAR (RUNNING TEXT)
+        ============================================== */}
+        <NoticeBar />
 
         <main className="p-3.5 space-y-3.5">
 
@@ -833,6 +860,17 @@ export default function Home() {
                 Online bookings are closed for past shows.
               </p>
             </div>
+          ) : countdownBookingMode && !countdownBookingMode.hasOnline ? (
+            <button
+              onClick={(e) => handleBookTicketNow(e)}
+              className="w-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-white font-black text-base py-3.5 px-4 rounded-2xl shadow-xl active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 cursor-pointer border-0 select-none hover:brightness-110"
+            >
+              <i className="fa-solid fa-store text-lg" />
+              <span className="tracking-wide uppercase text-sm sm:text-base font-black drop-shadow-sm">
+                Counter Booking • View Seats
+              </span>
+              <i className="fa-solid fa-angles-right text-xs ml-0.5" />
+            </button>
           ) : (
             <button
               onClick={(e) => handleBookTicketNow(e)}
@@ -893,6 +931,7 @@ function TodaysShow() {
 
   const [allShows, setAllShows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [bookingModes, setBookingModes] = useState({});
 
   useEffect(() => {
     try {
@@ -953,6 +992,22 @@ function TodaysShow() {
   const displayShows = [...allShows].sort((a, b) => parseShowDate(a) - parseShowDate(b));
   const title = "All Shows";
 
+  const showIdsKey = displayShows.map((s) => s.key).filter(Boolean).join(",");
+  useEffect(() => {
+    const ids = showIdsKey ? showIdsKey.split(",") : [];
+    if (!ids.length) return () => {};
+    const unsubs = ids.map((id) =>
+      subscribeEventBookingMode(id, (mode) => {
+        setBookingModes((prev) => {
+          const cur = prev[id];
+          if (cur && cur.mode === mode.mode) return prev;
+          return { ...prev, [id]: mode };
+        });
+      })
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [showIdsKey]);
+
   if (loading) return null;
   if (displayShows.length === 0) return null;
 
@@ -971,6 +1026,7 @@ function TodaysShow() {
       <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
         {displayShows.map((show) => {
           const expiryInfo = getEventExpiryInfo(show);
+          const modeInfo = bookingModes[show.key];
           return (
             <div
               key={show.key}
@@ -982,12 +1038,15 @@ function TodaysShow() {
               }}
               className="w-[260px] min-w-[260px] flex-shrink-0 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden flex flex-col active:scale-95 transition-transform cursor-pointer"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <BannerImage
-                src={show.banner}
-                alt={show.organizationName || show.name}
-                className="w-full h-auto block bg-slate-100"
-              />
+              <div className="relative w-full bg-slate-100">
+                <PlayDateCard month={show.month} day={show.day || show.dayOfMonth} size="md" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <BannerImage
+                  src={show.banner}
+                  alt={show.organizationName || show.name}
+                  className="w-full h-auto block bg-slate-100"
+                />
+              </div>
               <div className="p-2.5 flex-1 flex flex-col">
                 <h4 className="text-xs font-black text-slate-900 font-brand truncate">{show.organizationName || show.name}</h4>
                 <div className="flex items-center gap-1.5 text-[10px] text-slate-600 font-semibold mt-1">
@@ -1005,12 +1064,21 @@ function TodaysShow() {
                       {show.month} {show.day}, {show.year}
                     </span>
                   </div>
-                  {expiryInfo.isExpired && (
+                  {expiryInfo.isExpired ? (
                     <span className="bg-rose-600 text-white font-black text-[9px] px-2 py-0.5 rounded-md shadow-xs uppercase tracking-wider flex items-center gap-1 flex-shrink-0">
                       <i className="fa-solid fa-ban text-[8px]" />
                       Expired
                     </span>
-                  )}
+                  ) : modeInfo ? (
+                    <span
+                      className={`font-black text-[9px] px-2 py-0.5 rounded-md border whitespace-nowrap flex items-center gap-1 flex-shrink-0 ${
+                        modeInfo.hasOnline ? "blink-live" : "blink-counter"
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                      {modeInfo.label}
+                    </span>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -1018,6 +1086,237 @@ function TodaysShow() {
         })}
       </div>
     </div>
+  );
+}
+
+function NoticeBar() {
+  const [config, setConfig] = useState(DEFAULT_NOTICE_BAR_CONFIG);
+  const [popupOpen, setPopupOpen] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeNoticeBar((nextConfig) => {
+      if (nextConfig) setConfig(nextConfig);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!popupOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setPopupOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [popupOpen]);
+
+  const activeNotices = useMemo(() => {
+    if (!config?.enabled) return [];
+    return (config.items || []).filter((item) => item && item.isActive !== false && item.text?.trim());
+  }, [config]);
+
+  if (!config?.enabled || activeNotices.length === 0) {
+    return null;
+  }
+
+  // Repeat short lists inside each half-track so wide viewports never show an empty gap
+  const repeatCount = Math.max(1, Math.ceil(4 / activeNotices.length));
+  const trackItems = Array.from({ length: repeatCount }, () => activeNotices).flat();
+  const badgeLabel = config.badgeLabel || "Notice";
+  const durationSeconds = config.speedSeconds || 90;
+
+  const renderNoticeContent = (item, key) => {
+    const inner = (
+      <>
+        <span>{item.text}</span>
+        <span className="text-red-600 text-[10px]">★</span>
+      </>
+    );
+
+    const baseClass =
+      "inline-flex items-center gap-3 px-5 text-[12px] font-bold text-slate-900 whitespace-nowrap";
+
+    if (item.linkUrl) {
+      if (item.linkUrl.startsWith("/")) {
+        return (
+          <Link key={key} href={item.linkUrl} className={`${baseClass} hover:underline`}>
+            {inner}
+          </Link>
+        );
+      }
+      return (
+        <a
+          key={key}
+          href={item.linkUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${baseClass} hover:underline`}
+        >
+          {inner}
+        </a>
+      );
+    }
+
+    return (
+      <span key={key} className={baseClass}>
+        {inner}
+      </span>
+    );
+  };
+
+  return (
+    <>
+      <div className="notice-ticker-wrap relative flex items-center h-9 w-full shadow-sm overflow-hidden">
+        <div
+          className="flex-shrink-0 h-9 z-10 flex items-center justify-center bg-red-600 text-white px-3 text-xs"
+          aria-label={badgeLabel}
+          title={badgeLabel}
+        >
+          <i className="fa-solid fa-bullhorn" />
+        </div>
+
+        <div className="flex-1 h-9 flex items-center bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 border-y border-amber-500/70 overflow-hidden">
+          <div className="relative flex-1 h-full flex items-center overflow-hidden">
+            <div
+              className="notice-ticker-track flex items-center"
+              style={{ animationDuration: `${durationSeconds}s` }}
+            >
+              {[0, 1].map((copy) => (
+                <div key={copy} className="flex items-center" aria-hidden={copy === 1}>
+                  {trackItems.map((item, i) => renderNoticeContent(item, `${copy}-${item.id || i}-${i}`))}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPopupOpen(true)}
+            aria-label="View all notices"
+            title="View all notices"
+            className="group flex-shrink-0 h-full z-10 flex items-center justify-center bg-transparent px-2.5 transition-colors cursor-pointer"
+          >
+            <span className="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-red-600 flex items-center justify-center group-active:scale-95 transition-transform">
+              <i className="fa-solid fa-chevron-right text-[10px]" />
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {popupOpen && (
+        <div
+          className="fixed inset-0 z-[120] bg-slate-950/60 backdrop-blur-[2px] flex items-end justify-center"
+          onClick={() => setPopupOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${badgeLabel} list`}
+        >
+          <div
+            className="w-full max-w-lg bg-white rounded-t-3xl shadow-2xl border-t border-slate-200 overflow-hidden notice-bottom-sheet"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-center pt-2.5 pb-1">
+              <span className="w-10 h-1 rounded-full bg-slate-300" />
+            </div>
+
+            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-xl bg-amber-100 text-red-600 flex items-center justify-center text-sm shadow-xs">
+                  <i className="fa-solid fa-bullhorn" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 leading-tight font-brand">
+                    All {badgeLabel}s
+                  </h3>
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    {activeNotices.length} {activeNotices.length === 1 ? "announcement" : "announcements"}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPopupOpen(false)}
+                aria-label="Close notices"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs transition-colors"
+              >
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5 max-h-[65vh] overflow-y-auto pb-7">
+              {activeNotices.map((item, idx) => {
+                const body = (
+                  <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 hover:bg-amber-100/70 transition-colors">
+                    <span className="w-6 h-6 rounded-lg bg-red-600 text-white text-[11px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">
+                      {idx + 1}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-slate-900 leading-relaxed break-words">
+                        {item.text}
+                      </p>
+                      {item.linkUrl && (
+                        <span className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-extrabold text-indigo-600">
+                          <span>Open link</span>
+                          <i className="fa-solid fa-arrow-right text-[9px]" />
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+
+                if (item.linkUrl) {
+                  if (item.linkUrl.startsWith("/")) {
+                    return (
+                      <Link
+                        key={item.id || idx}
+                        href={item.linkUrl}
+                        onClick={() => setPopupOpen(false)}
+                        className="block"
+                      >
+                        {body}
+                      </Link>
+                    );
+                  }
+                  return (
+                    <a
+                      key={item.id || idx}
+                      href={item.linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setPopupOpen(false)}
+                      className="block"
+                    >
+                      {body}
+                    </a>
+                  );
+                }
+
+                return <div key={item.id || idx}>{body}</div>;
+              })}
+            </div>
+          </div>
+
+          <style jsx>{`
+            .notice-bottom-sheet {
+              animation: noticeSheetUp 0.22s ease-out forwards;
+            }
+            @keyframes noticeSheetUp {
+              from {
+                transform: translateY(100%);
+              }
+              to {
+                transform: translateY(0);
+              }
+            }
+          `}</style>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1180,6 +1479,7 @@ function EventCarousel({ onActiveEventChange }) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [index, setIndex] = useState(0);
+  const [bookingModes, setBookingModes] = useState({});
 
   useEffect(() => {
     try {
@@ -1235,6 +1535,22 @@ function EventCarousel({ onActiveEventChange }) {
     }
   }, []);
 
+  const eventIdsKey = events.map((e) => e.key || e.id).filter(Boolean).join(",");
+  useEffect(() => {
+    const ids = eventIdsKey ? eventIdsKey.split(",") : [];
+    if (!ids.length) return () => {};
+    const unsubs = ids.map((id) =>
+      subscribeEventBookingMode(id, (mode) => {
+        setBookingModes((prev) => {
+          const cur = prev[id];
+          if (cur && cur.mode === mode.mode) return prev;
+          return { ...prev, [id]: mode };
+        });
+      })
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [eventIdsKey]);
+
   useEffect(() => {
     if (typeof onActiveEventChange === "function") {
       onActiveEventChange(events[index] || null);
@@ -1257,11 +1573,14 @@ function EventCarousel({ onActiveEventChange }) {
           className="flex transition-transform duration-700 ease-in-out"
           style={{ transform: `translateX(-${index * 100}%)` }}
         >
-          {events.map((ev, i) => (
+          {events.map((ev, i) => {
+            const eventKey = ev.key || ev.id || "";
+            const modeInfo = bookingModes[eventKey];
+            const isCounterOnly = modeInfo ? !modeInfo.hasOnline : false;
+            return (
             <div
-              key={ev.key || ev.id || i}
+              key={eventKey || i}
               onClick={() => {
-                const eventKey = ev.key || ev.id;
                 if (eventKey) {
                   try {
                     sessionStorage.setItem(`event_${eventKey}`, JSON.stringify(ev));
@@ -1277,12 +1596,22 @@ function EventCarousel({ onActiveEventChange }) {
                 </div>
 
                 <div
-                  className={`absolute top-1.5 right-1.5 flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap -mt-1 ${
-                    ev.isExpired ? "blink-expired" : "blink-live"
+                  className={`absolute top-1.5 right-1.5 flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap -mt-1 border ${
+                    ev.isExpired
+                      ? "blink-expired"
+                      : isCounterOnly
+                        ? "blink-counter"
+                        : "blink-live"
                   }`}
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-current animate-ping" />
-                  <span>{ev.isExpired ? "Expired" : "Live Booking"}</span>
+                  <span>
+                    {ev.isExpired
+                      ? "Expired"
+                      : modeInfo
+                        ? modeInfo.label
+                        : "Live Booking"}
+                  </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
@@ -1320,7 +1649,8 @@ function EventCarousel({ onActiveEventChange }) {
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

@@ -48,6 +48,23 @@ body {
   animation: blink-expired 1s ease-in-out infinite;
 }
 
+@keyframes blink-counter {
+  0%, 100% {
+    background-color: #d97706;
+    color: #ffffff;
+    border-color: #b45309;
+  }
+  50% {
+    background-color: #ffffff;
+    color: #d97706;
+    border-color: #f59e0b;
+  }
+}
+
+.blink-counter {
+  animation: blink-counter 1.2s ease-in-out infinite;
+}
+
 /* ============ Book Ticket Now Glowing & Shimmering Animation ============ */
 @keyframes cta-pulse-glow {
   0%, 100% {
@@ -466,6 +483,33 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .cal-slide-next,
   .cal-slide-prev {
+    animation: none;
+  }
+}
+
+/* Notice bar running text */
+.notice-ticker-track {
+  display: inline-flex;
+  width: max-content;
+  animation: notice-ticker-scroll 90s linear infinite;
+  will-change: transform;
+}
+
+.notice-ticker-wrap:hover .notice-ticker-track {
+  animation-play-state: paused;
+}
+
+@keyframes notice-ticker-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-ticker-track {
     animation: none;
   }
 }

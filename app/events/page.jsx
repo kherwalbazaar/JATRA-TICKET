@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import BottomNav from "../components/BottomNav";
 import Header from "../components/Header";
 import BannerImage from "../components/BannerImage";
+import PlayDateCard from "../components/PlayDateCard";
 import { subscribeEvents, getEventExpiryInfo } from "../../lib/events";
 
 const TABS = [
@@ -157,12 +158,15 @@ function EventsContent() {
                     }}
                     className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden flex flex-col active:scale-95 transition-transform cursor-pointer"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <BannerImage
-                      src={ev.banner || ev.img || "https://ik.imagekit.io/kherwalbazaar/MANDAWA/JARPA%202026.jpg?updatedAt=1789577829940"}
-                      alt={committeeName}
-                      className="w-full h-auto block bg-slate-100"
-                    />
+                    <div className="relative w-full bg-slate-100">
+                      <PlayDateCard month={ev.month} day={ev.day || ev.dayOfMonth} size="sm" />
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <BannerImage
+                        src={ev.banner || ev.img || "https://ik.imagekit.io/kherwalbazaar/MANDAWA/JARPA%202026.jpg?updatedAt=1789577829940"}
+                        alt={committeeName}
+                        className="w-full h-auto block bg-slate-100"
+                      />
+                    </div>
                     <div className="p-2.5 flex-1 flex flex-col">
                       <h4 className="text-xs font-black text-slate-900 font-brand truncate">{committeeName}</h4>
                       <div className="flex items-center gap-1 text-[10px] text-slate-600 font-semibold mt-1">
