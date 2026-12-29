@@ -1209,7 +1209,7 @@ function NoticeBar() {
 
       {popupOpen && (
         <div
-          className="fixed inset-0 z-[120] bg-slate-950/60 backdrop-blur-[2px] flex items-end justify-center"
+          className="fixed inset-0 z-[10001] bg-slate-950/60 backdrop-blur-[2px] flex items-end justify-center"
           onClick={() => setPopupOpen(false)}
           role="dialog"
           aria-modal="true"
